@@ -200,6 +200,13 @@ class Fetcher:
     def out_of_time(self):
         return self.deadline is not None and time.time() > self.deadline
 
+    def _any_saved(self, path):
+        """A saved copy of any age."""
+        if os.path.exists(path):
+            with open(path) as f:
+                return json.load(f)
+        return None
+
     def _cached(self, key):
         path = os.path.join(self.cache_dir, hashlib.sha1(key.encode()).hexdigest() + '.json')
         if not self.refresh and os.path.exists(path) and time.time() - os.path.getmtime(path) < self.ttl:
@@ -207,11 +214,25 @@ class Fetcher:
                 return path, json.load(f)
         return path, None
 
-    def get(self, key, fn):
-        """key names the request; fn makes it. Mock mode reads <mock>/<slug>.json instead."""
+    def get(self, key, fn, fresh=False):
+        """key names the request; fn makes it. Mock mode reads <mock>/<slug>.json instead.
+        fresh: fetch even if a saved copy exists (official data, which changes), but fall
+        back to the saved copy if the fetch fails, so a bad day can't empty the map."""
         if self.mock:
             return self._mock(key)
         path, data = self._cached(key)
+        if fresh:
+            try:
+                new = fn()
+                with open(path, 'w') as f:
+                    json.dump(new, f)
+                return new
+            except Exception as e:      # noqa: BLE001
+                stale = data if data is not None else self._any_saved(path)
+                if stale is not None:
+                    log(f'   fetching {key} failed ({e}); using the saved copy')
+                    return stale
+                raise
         if data is not None:
             return data
         data = fn()
@@ -230,6 +251,10 @@ class Fetcher:
             return {'features': w.get('natural_england', [])}
         if key == 'arcgis:defra-copy':
             return {'features': w.get('defra', [])}
+        if key == 'nrw-wales':
+            if not w.get('wales_nrw'):
+                raise RuntimeError('no official sample')
+            return w['wales_nrw']
         if key == 'overpass:wales':
             return {'elements': w.get('wales', [])}
         if key == 'overpass:england-osm':
@@ -282,7 +307,7 @@ class Fetcher:
                     self.pause()
                     try:
                         r = requests.post(ep, data={'data': query}, timeout=timeout + 30,
-                                          headers={'User-Agent': 'coast-path-log build (pwyckoff.github.io)'})
+                                          headers={'User-Agent': 'coast-path-log build (peterwyckoff.com)'})
                         if r.status_code == 200:
                             return r.json()
                         last_err = f'{ep} answered {r.status_code}'
@@ -293,7 +318,7 @@ class Fetcher:
             raise RuntimeError(last_err)
         return self.get('overpass:' + key, go)
 
-    def arcgis(self, key, url):
+    def arcgis(self, key, url, fresh=False):
         def go():
             feats, offset = [], 0
             while True:
@@ -311,7 +336,7 @@ class Fetcher:
                 if not d.get('exceededTransferLimit') or not d.get('features'):
                     break
             return {'features': feats}
-        return self.get('arcgis:' + key, go)
+        return self.get('arcgis:' + key, go, fresh=fresh)
 
 
 # --------------------------------------------------------------------------
@@ -349,6 +374,46 @@ def osm_lines(data):
                 run = []
         if len(run) > 1:
             out.append(bng(run))
+    return out
+
+
+NRW_WFS = 'https://datamap.gov.wales/geoserver/ows'
+
+
+def fetch_nrw_wales(fetch):
+    """Natural Resources Wales' official Wales Coast Path, from DataMapWales, in British
+    National Grid so no axis-order surprises."""
+    fetch.pause(1)
+    r = requests.get(NRW_WFS, timeout=180, params={
+        'service': 'WFS', 'version': '1.0.0', 'request': 'GetFeature',
+        'typeName': 'inspire-nrw:NRW_WALES_COASTAL_PATH', 'outputFormat': 'application/json', 'srsName': 'EPSG:27700'},
+        headers={'User-Agent': 'coast-path-log build (peterwyckoff.com)'})
+    r.raise_for_status()
+    d = r.json()
+    if not d.get('features'):
+        raise RuntimeError('no features returned')
+    return d
+
+
+def nrw_lines(data):
+    """Lines from a GeoJSON FeatureCollection, as British National Grid LineStrings. Accepts
+    coordinates in BNG metres or (should the service ignore the request) in degrees."""
+    out = []
+    for f in data.get('features', []):
+        g = f.get('geometry') or {}
+        parts = g.get('coordinates') or []
+        if g.get('type') == 'LineString':
+            parts = [parts]
+        elif g.get('type') != 'MultiLineString':
+            continue
+        for part in parts:
+            if len(part) < 2:
+                continue
+            x, y = part[0][:2]
+            if abs(x) <= 180 and abs(y) <= 90:          # degrees, lon/lat
+                out.append(LineString([TO_BNG(p[0], p[1]) for p in part]))
+            else:
+                out.append(LineString([(p[0], p[1]) for p in part]))
     return out
 
 
@@ -1138,19 +1203,25 @@ def load_decisions(where):
 
 
 def add_drawn(path, decisions, report):
-    """Lines you drew go in as mapped path, before the joining and guessing work round them."""
-    lines = [bng(d['coords']) for d in decisions.get('drawn', []) if len(d.get('coords', [])) >= 2]
-    if not lines:
+    """Lines you drew go in before the joining and guessing work round them: a proposed route
+    (approved or proposed, from Natural England's maps, not yet in the official data) or a guess
+    of your own."""
+    drawn = [d for d in decisions.get('drawn', []) if len(d.get('coords', [])) >= 2]
+    if not drawn:
         return
-    walk = [p['geom'] for p in path.pieces if p['source'] != 'ferry']
-    tree = STRtree(walk) if walk else None
-    for line in lines:
-        country = 'E'
-        if tree is not None:
-            k = tree.nearest(Point(line.coords[0]))
-            country = [p for p in path.pieces if p['source'] != 'ferry'][int(k)]['country']
-        path.add_all([line], 'other', 'drawn by you', country=country, clip=False)
-    report['drawn'] = (len(lines), sum(l.length for l in lines) / 1609.344)
+    walking = [p for p in path.pieces if p['source'] != 'ferry']
+    tree = STRtree([p['geom'] for p in walking]) if walking else None
+    miles = {'proposed': 0.0, 'guess': 0.0}
+    for d in drawn:
+        line = bng(d['coords'])
+        country = walking[int(tree.nearest(Point(line.coords[0])))]['country'] if tree is not None else 'E'
+        kind = 'proposed' if d.get('kind') == 'proposed' else 'guess'
+        via = 'proposed route, drawn from official maps' if kind == 'proposed' else 'drawn by you'
+        path.add_all([line], kind, via, country=country, clip=False)
+        path.pieces[-1]['drawn'] = True
+        path.pieces[-1]['stretch'] = d.get('note') or None
+        miles[kind] += line.length / 1609.344
+    report['drawn'] = (len(drawn), sum(miles.values()), miles)
 
 
 def apply_removals(path, decisions, report):
@@ -1165,7 +1236,7 @@ def apply_removals(path, decisions, report):
     keep, gone_mi = [], 0.0
     for p in path.pieces:
         g = p['geom']
-        if p['source'] == 'official' or p['via'] == 'drawn by you' or g.length < 1:
+        if p['source'] in ('official', 'proposed') or p.get('drawn') or g.length < 1:
             keep.append(p)
             continue
         hits = [int(k) for k in ztree.query(g)]
@@ -1185,12 +1256,12 @@ def build(fetch, decisions=None):
     path = Path()
 
     log('Natural England England Coast Path...')
-    ne_lines, ne_names = arcgis_lines(fetch.arcgis('natural-england', NATURAL_ENGLAND))
+    ne_lines, ne_names = arcgis_lines(fetch.arcgis('natural-england', NATURAL_ENGLAND, fresh=True))
     mi = path.add_all(ne_lines, 'official', 'Natural England', stretches=ne_names, clip=False)
     report['sources'].append(('Natural England, approved England Coast Path', mi))
 
     try:
-        df_lines, df_names = arcgis_lines(fetch.arcgis('defra-copy', DEFRA_COPY))
+        df_lines, df_names = arcgis_lines(fetch.arcgis('defra-copy', DEFRA_COPY, fresh=True))
         mi = path.add_all(df_lines, 'official', 'Natural England (Defra copy)', stretches=df_names)
         report['sources'].append(('Defra\u2019s copy of the same dataset (newer approvals)', mi))
     except Exception as e:               # noqa: BLE001
@@ -1198,9 +1269,18 @@ def build(fetch, decisions=None):
         report['sources'].append(('Defra\u2019s copy of the same dataset: unavailable', 0))
 
     log('Wales Coast Path...')
-    w = fetch.overpass('wales', f'[out:json][timeout:180];relation({WALES_RELATION});>>;way._;out geom;')
-    mi = path.add_all(osm_lines(w), 'official', 'Wales Coast Path (OpenStreetMap)', country='W')
-    report['sources'].append(('Wales Coast Path, from OpenStreetMap', mi))
+    wales = []
+    try:
+        wales = nrw_lines(fetch.get('nrw-wales', lambda: fetch_nrw_wales(fetch), fresh=True))
+    except Exception as e:               # noqa: BLE001
+        log('   official Wales line unavailable:', e)
+    if wales:
+        mi = path.add_all(wales, 'official', 'Wales Coast Path (Natural Resources Wales)', country='W', clip=False)
+        report['sources'].append(('Wales Coast Path, official line from Natural Resources Wales', mi))
+    else:
+        w = fetch.overpass('wales', f'[out:json][timeout:180];relation({WALES_RELATION});>>;way._;out geom;')
+        mi = path.add_all(osm_lines(w), 'official', 'Wales Coast Path (OpenStreetMap)', country='W')
+        report['sources'].append(('Wales Coast Path, from OpenStreetMap (the official line was unavailable)', mi))
 
     log('OpenStreetMap England Coast Path routes...')
     ids = ','.join(str(i) for i in [ENGLAND_OSM_RELATION] + ENGLAND_OSM_EXTRA)
@@ -1315,8 +1395,8 @@ def write_report(path, report, out):
     lines = ['# Coast path build report', '',
              f'Built {datetime.now(timezone.utc).strftime("%d %B %Y, %H:%M UTC")}.', '',
              f'- **England:** {E:,.0f} of about {EXPECTED_MI["E"]:,} miles '
-             f'({path.miles("official", "E"):,.0f} official, {path.miles("other", "E"):,.0f} from other mapped paths, '
-             f'{path.miles("guess", "E"):,.0f} guessed)',
+             f'({path.miles("official", "E"):,.0f} official, {path.miles("proposed", "E"):,.0f} proposed, '
+             f'{path.miles("other", "E"):,.0f} from other mapped paths, {path.miles("guess", "E"):,.0f} guessed)',
              f'- **Wales:** {W:,.0f} of about {EXPECTED_MI["W"]:,} miles',
              f'- **Continuity:** {report.get("pieces", (0, 0))[0]} separate pieces of path over a mile long; the longest is '
              f'{report.get("pieces", (0, 0))[1]:,.0f} miles. One piece would mean it runs unbroken all the way round '
@@ -1326,7 +1406,9 @@ def write_report(path, report, out):
     if report.get('drawn') or report.get('removed'):
         lines += ['', '## Your decisions (from decisions.json)', '']
         if report.get('drawn'):
-            lines.append(f'- {report["drawn"][0]} lines you drew, {report["drawn"][1]:.1f} miles, added as mapped path.')
+            n, total, by = report['drawn']
+            lines.append(f'- {n} lines you drew, {total:.1f} miles: {by["proposed"]:.1f} miles of proposed route from '
+                         f'official maps, {by["guess"]:.1f} miles of your own guesses.')
         if report.get('removed'):
             n, mi, unmatched = report['removed']
             lines.append(f'- {n} pieces removed ({mi:.1f} miles), as you chose.')

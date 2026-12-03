@@ -44,3 +44,29 @@ no network (handy for checking a change).
 Read `report.md`. It lists miles from each source, every guessed gap with its
 method, and the places where the path still stops (Berwick and Gretna are its true
 ends). The "England ... of about 2,689 miles" line is the quick completeness check.
+
+## Reviewing the map by hand
+
+Open `coastal-path/review.html` on the live site (it's linked from the logbook's Data
+tab). It goes round the coast section by section, between neighbouring towns. Each
+section shows its official sources: how much of it the official line covers and from
+which Natural England stretch, or that there's no official line yet, with links to
+Natural England's page for the stretch (its report has a map for each part of the
+route), their progress map, and the National Trails map; Welsh sections link to the
+Wales Coast Path map and Natural Resources Wales' data.
+
+For every extra (anything that isn't the official route) choose Keep or Remove. Where
+the approved route goes elsewhere, use Draw a section and choose **Proposed route**,
+with a note of the map you used; choose **My own guess** where there's no official
+route at all. Tick "This section is reviewed" as you go. Decisions are saved in your
+browser; press Download decisions and put `decisions.json` in `coastal-path/build`,
+and every build from then on applies it: proposed routes show on the public map in the
+official green with long dashes, your own guesses as guesses, removed extras are taken
+out after the guessing, and the official route is never touched.
+
+## Official data
+
+Natural England's England Coast Path and Natural Resources Wales' Wales Coast Path are
+fetched fresh on every run, so newly published stretches appear as soon as they're out.
+If either can't be fetched, the build uses the copy saved from the last run. Wherever an
+official line exists, it replaces anything guessed or borrowed there.
