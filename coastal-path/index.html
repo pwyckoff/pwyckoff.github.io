@@ -10,7 +10,7 @@
      the services listed in connect-src. If you edit the inline script, the browser
      will refuse to run it and print the new sha256 in the console; paste that into
      script-src below in place of the old one. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src https://cdn.jsdelivr.net 'sha256-vR0CtrXQp4DqYQTy/DNdub/nr05vPWnCenBqwKhng2A='; style-src https://cdn.jsdelivr.net 'unsafe-inline'; font-src data:; img-src 'self' https://tiles.stadiamaps.com https://*.basemaps.cartocdn.com https://cdn.jsdelivr.net data: blob:; connect-src 'self' https://services.arcgis.com https://services1.arcgis.com https://api.open-meteo.com https://api.github.com https://gist.githubusercontent.com https://environment.data.gov.uk https://overpass.kumi.systems https://overpass-api.de https://nominatim.openstreetmap.org; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src https://cdn.jsdelivr.net 'sha256-+eaS2pG6FeCK5XS8RaZ6QRwN5G76LVzEAm9YN+CFMlU='; style-src https://cdn.jsdelivr.net 'unsafe-inline'; font-src data:; img-src 'self' https://tiles.stadiamaps.com https://*.basemaps.cartocdn.com https://cdn.jsdelivr.net data: blob:; connect-src 'self' https://services.arcgis.com https://services1.arcgis.com https://api.open-meteo.com https://api.github.com https://gist.githubusercontent.com https://environment.data.gov.uk https://overpass.kumi.systems https://overpass-api.de https://nominatim.openstreetmap.org; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="theme-color" content="#F3F4EF">
 <link rel="manifest" href="coast-path.webmanifest">
@@ -232,6 +232,7 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .map-key .k.other { border-top-color: var(--path-soft); }
 .map-key .k.guess { border-top: 3px dashed var(--path-soft); }
 .map-key .k.ferry { border-top: 2px dotted var(--ferry); }
+.map-key .k.proposed { border-top: 3px dashed var(--path); }
 .ferry-note { color: var(--ferry) !important; font-style: normal !important; }
 .path-key { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: .8125rem; color: var(--ink-2); }
 .path-key li { display: flex; align-items: center; gap: 6px; }
@@ -540,6 +541,7 @@ button, input, textarea, select { font: inherit; color: inherit; }
         </div>
         <p class="fine" id="syncStatus"></p>
 
+        <p class="fine"><a href="review.html">Review and edit the map</a>: go round the coast section by section, keep or remove the unofficial parts, and draw proposed routes from Natural England’s maps.</p>
         <h2 class="tab-h">Gaps in the path</h2>
         <ul class="path-key" aria-label="Key">
           <li><span class="k official" aria-hidden="true"></span>Official route</li>
@@ -750,7 +752,7 @@ button, input, textarea, select { font: inherit; color: inherit; }
     // ONS country boundaries, used for the land outline on the progress poster
     outline: 'https://services1.arcgis.com/ESMARspQHYMw9BZ9/arcgis/rest/services/Countries_December_2023_Boundaries_UK_BFC/FeatureServer/0/query',
     tiles: {
-      // Stadia works on localhost without a key; on pwyckoff.github.io add the
+      // Stadia works on localhost without a key; on peterwyckoff.com add the
       // domain to a free Stadia account. Each falls back to CARTO if tiles fail.
       // To keep the terrain map in dark mode too, set dark: to the light entry.
       // Terrain background (hills, water, land cover) and place names. Roads come
@@ -1494,8 +1496,10 @@ button, input, textarea, select { font: inherit; color: inherit; }
   function pathSummary(filling) {
     if (saved && !rebuilding) {
       const when = saved.created ? ` (saved ${fmtDate(saved.created.slice(0, 10))})` : '';
-      const eng = PATH.miles.england + PATH.miles.fill + (PATH.miles.guessed || 0), g = (PATH.miles.guessed || 0) + (PATH.miles.guessedWales || 0);
-      setPathStatus(`Path${when}: England ${fmtWhole(eng)} mi, Wales ${fmtWhole(PATH.miles.wales + (PATH.miles.guessedWales || 0))} mi${g >= 1 ? `, ${fmtWhole(g)} guessed` : ''}`);
+      const m = PATH.miles, eng = m.england + m.fill + (m.guessed || 0) + (m.proposed || 0);
+      const wal = m.wales + (m.guessedWales || 0) + (m.proposedWales || 0);
+      const g = (m.guessed || 0) + (m.guessedWales || 0), pr = (m.proposed || 0) + (m.proposedWales || 0);
+      setPathStatus(`Path${when}: England ${fmtWhole(eng)} mi, Wales ${fmtWhole(wal)} mi${pr >= 1 ? `, ${fmtWhole(pr)} proposed` : ''}${g >= 1 ? `, ${fmtWhole(g)} guessed` : ''}`);
       return;
     }
     const eng = PATH.miles.england + PATH.miles.fill + (PATH.miles.guessed || 0);
@@ -1571,6 +1575,7 @@ button, input, textarea, select { font: inherit; color: inherit; }
     PATH.ferries = saved.ferries || [];
     installPath(all, {
       england: miles('official', 'E'), fill: miles('other', 'E'), guessed: miles('guess', 'E'),
+      proposed: miles('proposed', 'E'), proposedWales: miles('proposed', 'W'),
       guessedWales: miles('guess', 'W'), wales: miles('official', 'W') + miles('other', 'W')
     });
     pathSummary(false);
@@ -1787,7 +1792,7 @@ button, input, textarea, select { font: inherit; color: inherit; }
     m.getPane('ends').style.display = near ? '' : 'none';
     const layers = pathLayers.get(m);
     if (!layers) return;
-    const [halo, line, soft, pecked, peckHalo] = layers;
+    const [halo, line, soft, pecked, peckHalo, , proposedLayer] = layers;
     if (near && !m.hasLayer(halo)) halo.addTo(m).bringToBack();
     if (!near && m.hasLayer(halo)) m.removeLayer(halo);
     const dots = near ? { weight: 2, opacity: .95, dashArray: '0.5 5' } : { weight: 1.25, opacity: .7, dashArray: null };
@@ -1796,16 +1801,20 @@ button, input, textarea, select { font: inherit; color: inherit; }
     // Bolder pecks when zoomed out, where a fine dashed line would disappear
     if (pecked) pecked.setStyle(near ? { weight: 2, dashArray: '6 6' } : { weight: 3, dashArray: '5 4' });
     if (peckHalo) peckHalo.setStyle(near ? { weight: 6, opacity: .9 } : { weight: 6, opacity: .75 });
+    if (proposedLayer) proposedLayer.setStyle(near ? { weight: 2.2, dashArray: '8 5' } : { weight: 1.8, opacity: .85, dashArray: '6 4' });
   }
   function drawPathOn(m) {
     if (pathLayers.has(m)) pathLayers.get(m).forEach(l => m.removeLayer(l));
     const opts = { renderer: m._coastRenderer, pane: 'coast', interactive: false, lineCap: 'round', lineJoin: 'round', smoothFactor: 1.5 };
     const src = (PATH.meta && PATH.meta.source) || [];
     const pick = kind => PATH.lines.filter((_, i) => (src[i] || 'official') === kind);
-    const official = pick('official'), other = pick('other'), guessed = pick('guess');
+    const official = pick('official'), other = pick('other'), guessed = pick('guess'), proposed = pick('proposed');
     // A pale halo under every kind of path line keeps the lighter ones legible on terrain
-    const halo = L.polyline([...official, ...other, ...guessed], { ...opts, color: cssVar('--halo'), weight: 6, opacity: 1 });
+    const halo = L.polyline([...official, ...proposed, ...other, ...guessed], { ...opts, color: cssVar('--halo'), weight: 6, opacity: 1 });
     const line = L.polyline(official, { ...opts, color: cssVar('--path'), attribution: PATH_ATTRIB }).addTo(m);
+    // Proposed routes: approved or proposed by Natural England but not yet in the official data.
+    // The official green, because they are the route; long dashes, because they aren't official yet
+    const proposedLayer = L.polyline(proposed, { ...opts, color: cssVar('--path'), weight: 2.2, opacity: .95, dashArray: '8 5', lineCap: 'butt' }).addTo(m);
     // Path that isn't the official line yet, in a lighter green: mapped stretches dotted,
     // guesses in long pecks, the way old maps show a path not yet made
     const soft = L.polyline(other, { ...opts, color: cssVar('--path-soft') }).addTo(m);
@@ -1816,7 +1825,7 @@ button, input, textarea, select { font: inherit; color: inherit; }
     const ferryLayer = L.layerGroup((PATH.ferries || []).map(f => L.polyline(f.coords, {
       pane: 'overlayPane', lineCap: 'round', interactive: true, color: cssVar('--ferry'), weight: 2.5, opacity: .9, dashArray: '1 5'
     }).bindPopup(`<div class="pop-route">${esc(f.name)}</div><div class="pop-meta">Crosses ${esc(f.water)}. Runs ${esc(f.note || 'check before you travel')}.</div>`))).addTo(m);
-    pathLayers.set(m, [halo, line, soft, pecked, peckHalo, ferryLayer]);
+    pathLayers.set(m, [halo, line, soft, pecked, peckHalo, ferryLayer, proposedLayer]);
     styleForZoom(m);
   }
   /* =========================================================
@@ -2832,7 +2841,7 @@ button, input, textarea, select { font: inherit; color: inherit; }
   L.control.scale({ position: 'bottomleft', imperial: true, metric: false, maxWidth: 120 }).addTo(map);
   function renderMapKey() {
     const src = (PATH.meta && PATH.meta.source) || [];
-    const rows = [['official', 'Official route'], ['other', 'Other mapped path'], ['guess', 'Guessed route'], ['ferry', 'Ferry']]
+    const rows = [['official', 'Official route'], ['proposed', 'Proposed route'], ['other', 'Other mapped path'], ['guess', 'Guessed route'], ['ferry', 'Ferry']]
       .filter(([k]) => k === 'official' || (k === 'ferry' ? (PATH.ferries || []).length : src.includes(k)));
     const el = mapKey.getContainer();
     el.hidden = !PATH.lines || rows.length < 2;          // only worth a key once there's more than one kind
