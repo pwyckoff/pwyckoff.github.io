@@ -10,7 +10,7 @@
      the services listed in connect-src. If you edit the inline script, the browser
      will refuse to run it and print the new sha256 in the console; paste that into
      script-src below in place of the old one. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src https://cdn.jsdelivr.net 'sha256-+eaS2pG6FeCK5XS8RaZ6QRwN5G76LVzEAm9YN+CFMlU='; style-src https://cdn.jsdelivr.net 'unsafe-inline'; font-src data:; img-src 'self' https://tiles.stadiamaps.com https://*.basemaps.cartocdn.com https://cdn.jsdelivr.net data: blob:; connect-src 'self' https://services.arcgis.com https://services1.arcgis.com https://api.open-meteo.com https://api.github.com https://gist.githubusercontent.com https://environment.data.gov.uk https://overpass.kumi.systems https://overpass-api.de https://nominatim.openstreetmap.org; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src https://cdn.jsdelivr.net 'sha256-OvGWcAbiKJUrTy+p0BNLRvZg8aEnMMkcQwvHnBIJs/0='; style-src https://cdn.jsdelivr.net 'unsafe-inline'; font-src data:; img-src 'self' https://tiles.stadiamaps.com https://*.basemaps.cartocdn.com https://cdn.jsdelivr.net data: blob:; connect-src 'self' https://services.arcgis.com https://services1.arcgis.com https://api.open-meteo.com https://api.github.com https://gist.githubusercontent.com https://environment.data.gov.uk https://overpass.kumi.systems https://overpass-api.de https://nominatim.openstreetmap.org; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="theme-color" content="#F3F4EF">
 <link rel="manifest" href="coast-path.webmanifest">
@@ -56,6 +56,7 @@
   --path: #2F7D4A;         /* national-trail green */
   --path-soft: #86B896;    /* the same, lighter: path that isn't the official line */
   --ferry: #3F6E92;        /* ferries: the ink of the sea */
+  --crossing: #6E7A80;     /* crossings by train, or a tidal ford */
   --halo: rgba(243, 244, 239, .8);
   --casing: #F3F4EF;
   --panel-w: 320px;
@@ -67,14 +68,14 @@
   :root:not([data-theme="light"]) {
     --surface: #151C20; --surface-2: #1E272C; --ink: #E3E6E1; --ink-2: #9AA5A9; --line: #33424A;
     --rule: #C9CEC8; --tide: #79A9D1; --danger: #E07A66; --walk: #E0705F; --cycle: #79A9D1;
-    --other: #D9A84E; --focus: #79A9D1; --sea: #1A2228; --path: #7FBF8E; --path-soft: #4E7A5C; --ferry: #8DB4D6;
+    --other: #D9A84E; --focus: #79A9D1; --sea: #1A2228; --path: #7FBF8E; --path-soft: #4E7A5C; --ferry: #8DB4D6; --crossing: #A3ADB2;
     --halo: rgba(10, 16, 20, .6); --casing: #12191D; color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
   --surface: #151C20; --surface-2: #1E272C; --ink: #E3E6E1; --ink-2: #9AA5A9; --line: #33424A;
   --rule: #C9CEC8; --tide: #79A9D1; --danger: #E07A66; --walk: #E0705F; --cycle: #79A9D1;
-  --other: #D9A84E; --focus: #79A9D1; --sea: #1A2228; --path: #7FBF8E; --path-soft: #4E7A5C; --ferry: #8DB4D6;
+  --other: #D9A84E; --focus: #79A9D1; --sea: #1A2228; --path: #7FBF8E; --path-soft: #4E7A5C; --ferry: #8DB4D6; --crossing: #A3ADB2;
   --halo: rgba(10, 16, 20, .6); --casing: #12191D; color-scheme: dark;
 }
 
@@ -232,7 +233,10 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .map-key .k.other { border-top-color: var(--path-soft); }
 .map-key .k.guess { border-top: 3px dashed var(--path-soft); }
 .map-key .k.ferry { border-top: 2px dotted var(--ferry); }
-.map-key .k.proposed { border-top: 3px dashed var(--path); }
+.map-key .k.approved { border-top: 3px dashed var(--path); }
+.map-key .k.proposed { border-top: 2px dashed var(--path); opacity: .7; }
+.map-key .k.alternative { border-top: 2px dashed var(--path-soft); }
+.map-key .k.crossing { border-top: 2px dotted var(--crossing); }
 .ferry-note { color: var(--ferry) !important; font-style: normal !important; }
 .path-key { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: .8125rem; color: var(--ink-2); }
 .path-key li { display: flex; align-items: center; gap: 6px; }
@@ -1496,10 +1500,11 @@ button, input, textarea, select { font: inherit; color: inherit; }
   function pathSummary(filling) {
     if (saved && !rebuilding) {
       const when = saved.created ? ` (saved ${fmtDate(saved.created.slice(0, 10))})` : '';
-      const m = PATH.miles, eng = m.england + m.fill + (m.guessed || 0) + (m.proposed || 0);
-      const wal = m.wales + (m.guessedWales || 0) + (m.proposedWales || 0);
+      const m = PATH.miles, eng = m.england + m.fill + (m.guessed || 0) + (m.proposed || 0) + (m.approved || 0);
+      const wal = m.wales + (m.guessedWales || 0) + (m.proposedWales || 0) + (m.approvedWales || 0);
       const g = (m.guessed || 0) + (m.guessedWales || 0), pr = (m.proposed || 0) + (m.proposedWales || 0);
-      setPathStatus(`Path${when}: England ${fmtWhole(eng)} mi, Wales ${fmtWhole(wal)} mi${pr >= 1 ? `, ${fmtWhole(pr)} proposed` : ''}${g >= 1 ? `, ${fmtWhole(g)} guessed` : ''}`);
+      const ap = (m.approved || 0) + (m.approvedWales || 0);
+      setPathStatus(`Path${when}: England ${fmtWhole(eng)} mi, Wales ${fmtWhole(wal)} mi${ap >= 1 ? `, ${fmtWhole(ap)} approved` : ''}${pr >= 1 ? `, ${fmtWhole(pr)} proposed` : ''}${g >= 1 ? `, ${fmtWhole(g)} guessed` : ''}`);
       return;
     }
     const eng = PATH.miles.england + PATH.miles.fill + (PATH.miles.guessed || 0);
@@ -1532,20 +1537,23 @@ button, input, textarea, select { font: inherit; color: inherit; }
       if (!res.ok) return null;
       const fc = await res.json();
       if (!fc || !Array.isArray(fc.features) || !fc.features.length) return null;
-      const lines = [], source = [], country = [], stretch = [], ferries = [];
+      const lines = [], source = [], country = [], stretch = [], ferries = [], alternatives = [];
       fc.features.forEach(f => {
         const c = f && f.geometry && f.geometry.coordinates;
         if (!Array.isArray(c) || c.length < 2) return;
         const pr = f.properties || {};
         // Ferries aren't path: kept apart, so they're never walked miles or a place GPS snaps to
         if (pr.source === 'ferry') {
-          ferries.push({ coords: c.map(([lo, la]) => [la, lo]), name: pr.via || 'Ferry', water: pr.water || '', note: pr.note || '' });
+          ferries.push({ coords: c.map(([lo, la]) => [la, lo]), name: pr.via || 'Ferry', water: pr.water || '', note: pr.note || '',
+                         crossing: pr.crossing || 'ferry' });
           return;
         }
+        // Alternative routes (high-tide and the like): drawn, but not the path, so never counted or snapped to
+        if (pr.source === 'alternative') { alternatives.push(c.map(([lo, la]) => [la, lo])); return; }
         lines.push(c.map(([lo, la]) => [la, lo]));
         source.push(pr.source || 'official'); country.push(pr.country || 'E'); stretch.push(pr.stretch || null);
       });
-      return lines.length ? { lines, meta: { source, country, stretch }, ferries, created: (fc.properties || {}).created || null } : null;
+      return lines.length ? { lines, meta: { source, country, stretch }, ferries, alternatives, created: (fc.properties || {}).created || null } : null;
     } catch (e) { return null; }
   }
 
@@ -1573,8 +1581,10 @@ button, input, textarea, select { font: inherit; color: inherit; }
     const all = [...mapped, ...own, ...hand];
     const miles = (src, ctry) => lineMilesAll(all.filter((_, i) => PATH.meta.source[i] === src && (PATH.meta.country[i] || 'E') === ctry));
     PATH.ferries = saved.ferries || [];
+    PATH.alternatives = saved.alternatives || [];
     installPath(all, {
       england: miles('official', 'E'), fill: miles('other', 'E'), guessed: miles('guess', 'E'),
+      approved: miles('approved', 'E'), approvedWales: miles('approved', 'W'),
       proposed: miles('proposed', 'E'), proposedWales: miles('proposed', 'W'),
       guessedWales: miles('guess', 'W'), wales: miles('official', 'W') + miles('other', 'W')
     });
@@ -1792,7 +1802,7 @@ button, input, textarea, select { font: inherit; color: inherit; }
     m.getPane('ends').style.display = near ? '' : 'none';
     const layers = pathLayers.get(m);
     if (!layers) return;
-    const [halo, line, soft, pecked, peckHalo, , proposedLayer] = layers;
+    const [halo, line, soft, pecked, peckHalo, , proposedLayer, approvedLayer] = layers;
     if (near && !m.hasLayer(halo)) halo.addTo(m).bringToBack();
     if (!near && m.hasLayer(halo)) m.removeLayer(halo);
     const dots = near ? { weight: 2, opacity: .95, dashArray: '0.5 5' } : { weight: 1.25, opacity: .7, dashArray: null };
@@ -1801,20 +1811,24 @@ button, input, textarea, select { font: inherit; color: inherit; }
     // Bolder pecks when zoomed out, where a fine dashed line would disappear
     if (pecked) pecked.setStyle(near ? { weight: 2, dashArray: '6 6' } : { weight: 3, dashArray: '5 4' });
     if (peckHalo) peckHalo.setStyle(near ? { weight: 6, opacity: .9 } : { weight: 6, opacity: .75 });
-    if (proposedLayer) proposedLayer.setStyle(near ? { weight: 2.2, dashArray: '8 5' } : { weight: 1.8, opacity: .85, dashArray: '6 4' });
+    if (approvedLayer) approvedLayer.setStyle(near ? { weight: 2.2, dashArray: '8 5' } : { weight: 1.8, opacity: .85, dashArray: '6 4' });
+    if (proposedLayer) proposedLayer.setStyle(near ? { weight: 2, dashArray: '4 5' } : { weight: 1.6, opacity: .65, dashArray: '3 4' });
   }
   function drawPathOn(m) {
     if (pathLayers.has(m)) pathLayers.get(m).forEach(l => m.removeLayer(l));
     const opts = { renderer: m._coastRenderer, pane: 'coast', interactive: false, lineCap: 'round', lineJoin: 'round', smoothFactor: 1.5 };
     const src = (PATH.meta && PATH.meta.source) || [];
     const pick = kind => PATH.lines.filter((_, i) => (src[i] || 'official') === kind);
-    const official = pick('official'), other = pick('other'), guessed = pick('guess'), proposed = pick('proposed');
+    const official = pick('official'), other = pick('other'), guessed = pick('guess'), proposed = pick('proposed'), approved = pick('approved');
     // A pale halo under every kind of path line keeps the lighter ones legible on terrain
-    const halo = L.polyline([...official, ...proposed, ...other, ...guessed], { ...opts, color: cssVar('--halo'), weight: 6, opacity: 1 });
+    const halo = L.polyline([...official, ...approved, ...proposed, ...other, ...guessed], { ...opts, color: cssVar('--halo'), weight: 6, opacity: 1 });
     const line = L.polyline(official, { ...opts, color: cssVar('--path'), attribution: PATH_ATTRIB }).addTo(m);
-    // Proposed routes: approved or proposed by Natural England but not yet in the official data.
-    // The official green, because they are the route; long dashes, because they aren't official yet
-    const proposedLayer = L.polyline(proposed, { ...opts, color: cssVar('--path'), weight: 2.2, opacity: .95, dashArray: '8 5', lineCap: 'butt' }).addTo(m);
+    // Approved routes not yet in the official data: the official green, because they are the
+    // route, in long dashes because they aren't open yet. Proposed or undecided ones: shorter, fainter dashes
+    const approvedLayer = L.polyline(approved, { ...opts, color: cssVar('--path'), weight: 2.2, opacity: .95, dashArray: '8 5', lineCap: 'butt' }).addTo(m);
+    const proposedLayer = L.polyline(proposed, { ...opts, color: cssVar('--path'), weight: 2, opacity: .7, dashArray: '4 5', lineCap: 'butt' }).addTo(m);
+    // Alternative routes (high-tide and the like): thin and light, so the main route reads first
+    const altLayer = L.polyline(PATH.alternatives || [], { ...opts, color: cssVar('--path-soft'), weight: 1.5, opacity: .9, dashArray: '3 4' }).addTo(m);
     // Path that isn't the official line yet, in a lighter green: mapped stretches dotted,
     // guesses in long pecks, the way old maps show a path not yet made
     const soft = L.polyline(other, { ...opts, color: cssVar('--path-soft') }).addTo(m);
@@ -1822,10 +1836,14 @@ button, input, textarea, select { font: inherit; color: inherit; }
     const peckHalo = L.polyline(guessed, { ...opts, color: cssVar('--halo'), weight: 6, opacity: .9 }).addTo(m);
     const pecked = L.polyline(guessed, { ...opts, color: cssVar('--path-soft'), weight: 2, opacity: 1, dashArray: '6 6' }).addTo(m);
     // Ferries: a fine dashed line across the water, in the sea's ink; tap for the name and when it runs
+    const crossingText = f => f.crossing === 'train' ? `Crosses ${esc(f.water)} by train: ${esc(f.note)}.`
+      : f.crossing === 'ford' ? `Wades ${esc(f.water)}: ${esc(f.note)}.`
+      : `Crosses ${esc(f.water)}. Runs ${esc(f.note || 'check before you travel')}.`;
     const ferryLayer = L.layerGroup((PATH.ferries || []).map(f => L.polyline(f.coords, {
-      pane: 'overlayPane', lineCap: 'round', interactive: true, color: cssVar('--ferry'), weight: 2.5, opacity: .9, dashArray: '1 5'
-    }).bindPopup(`<div class="pop-route">${esc(f.name)}</div><div class="pop-meta">Crosses ${esc(f.water)}. Runs ${esc(f.note || 'check before you travel')}.</div>`))).addTo(m);
-    pathLayers.set(m, [halo, line, soft, pecked, peckHalo, ferryLayer, proposedLayer]);
+      pane: 'overlayPane', lineCap: 'round', interactive: true, weight: 2.5, opacity: .9,
+      ...(f.crossing === 'train' || f.crossing === 'ford' ? { color: cssVar('--crossing'), dashArray: '2 5' } : { color: cssVar('--ferry'), dashArray: '1 5' })
+    }).bindPopup(`<div class="pop-route">${esc(f.name)}</div><div class="pop-meta">${crossingText(f)}</div>`))).addTo(m);
+    pathLayers.set(m, [halo, line, soft, pecked, peckHalo, ferryLayer, proposedLayer, approvedLayer, altLayer]);
     styleForZoom(m);
   }
   /* =========================================================
@@ -2841,8 +2859,12 @@ button, input, textarea, select { font: inherit; color: inherit; }
   L.control.scale({ position: 'bottomleft', imperial: true, metric: false, maxWidth: 120 }).addTo(map);
   function renderMapKey() {
     const src = (PATH.meta && PATH.meta.source) || [];
-    const rows = [['official', 'Official route'], ['proposed', 'Proposed route'], ['other', 'Other mapped path'], ['guess', 'Guessed route'], ['ferry', 'Ferry']]
-      .filter(([k]) => k === 'official' || (k === 'ferry' ? (PATH.ferries || []).length : src.includes(k)));
+    const fy = PATH.ferries || [], isCrossing = f => f.crossing === 'train' || f.crossing === 'ford';
+    const rows = [['official', 'Official route'], ['approved', 'Approved route, not yet open'], ['proposed', 'Proposed route'],
+      ['other', 'Other mapped path'], ['guess', 'Guessed route'], ['alternative', 'Alternative route'],
+      ['ferry', 'Ferry'], ['crossing', 'By train, or a tidal ford']]
+      .filter(([k]) => k === 'official' || (k === 'ferry' ? fy.some(f => !isCrossing(f)) : k === 'crossing' ? fy.some(isCrossing)
+        : k === 'alternative' ? (PATH.alternatives || []).length : src.includes(k)));
     const el = mapKey.getContainer();
     el.hidden = !PATH.lines || rows.length < 2;          // only worth a key once there's more than one kind
     el.innerHTML = rows.map(([k, label]) => `<span><i class="k ${k}"></i>${label}</span>`).join('');
@@ -4027,7 +4049,9 @@ button, input, textarea, select { font: inherit; color: inherit; }
   function ferryNote(route) {
     const fs = (route && route.ferries) || [];
     if (!fs.length) return '';
-    return `<span class="stay ferry-note">${fs.map(f => `Crosses ${esc(f.water || 'the water')} by ferry (${esc(f.note || 'check before you travel')})`).join('; ')}</span>`;
+    return `<span class="stay ferry-note">${fs.map(f => f.crossing === 'train' ? `Crosses ${esc(f.water || 'the river')} by train (${esc(f.name)})`
+      : f.crossing === 'ford' ? `Wades ${esc(f.water || 'the river')} at low tide`
+      : `Crosses ${esc(f.water || 'the water')} by ferry (${esc(f.note || 'check before you travel')})`).join('; ')}</span>`;
   }
   function newMilesAlong(coords, spans = []) {
     let total = 0, fresh = 0;

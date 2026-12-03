@@ -42,7 +42,35 @@
   .status-drawn .sw { border-top-color: var(--drawn); }
   .key { display: grid; grid-template-columns: auto 1fr; gap: 3px 8px; font-size: 12.5px; color: var(--ink-2); align-items: center; }
   .key .sw { width: 22px; }
-  #drawHelp { display: none; }
+  #drawHelp, #drawKind { display: none; }
+  #saveState { margin: 6px 0; font-size: 13px; padding: 5px 8px; border-radius: 3px; background: #eef3ee; }
+  #saveState.unsaved { background: #fff4e5; }
+  #saveState.warn { background: #fde8e6; color: #8a1f12; font-weight: 600; }
+  details.gh { margin: 6px 0; font-size: 13px; }
+  details.gh summary { cursor: pointer; }
+  details.gh label { display: block; margin: 4px 0; }
+  details.gh input[type=text], details.gh input[type=password] { width: 100%; font: inherit; font-size: 13px; padding: 3px 5px; }
+  .drawing-on #drawKind { display: block; }
+  .sources { border: 1px solid var(--rule); background: #fff; border-radius: 3px; padding: 8px 10px; margin: 8px 0; font-size: 13px; }
+  .sources b { font-weight: 600; }
+  .sources ul { margin: 4px 0 0; padding-left: 18px; }
+  .sources li { margin: 2px 0; }
+  .reviewed-row { display: flex; align-items: center; gap: 8px; margin: 6px 0; font-size: 13.5px; }
+  details.guide { margin: 8px 0 4px; font-size: 13px; }
+  details.guide summary { cursor: pointer; font-weight: 600; }
+  details.guide ol { padding-left: 18px; margin: 6px 0; }
+  details.guide li { margin: 3px 0; }
+  #drawKind label { display: block; margin: 3px 0; font-size: 13px; }
+  #drawNote { width: 100%; font: inherit; font-size: 13px; padding: 4px 6px; margin-top: 4px; }
+  .status-proposed .sw { border-top-color: var(--official); border-top-style: dashed; }
+  .stretch { border-top: 1px solid var(--rule); margin-top: 6px; padding-top: 6px; }
+  .stretch .st-name { font-weight: 600; }
+  .stretch .st-status { color: var(--ink-2); }
+  .stretch .st-note { margin: 3px 0; }
+  .to-trace { background: #fff4e5; border: 1px solid #f0c48a; border-radius: 3px; padding: 4px 6px; margin: 4px 0; }
+  #ovHelp { margin: 4px 0; }
+  #ovStep { font-weight: 600; color: var(--undecided); margin: 4px 0; min-height: 1em; }
+  .ov-pane img { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none; max-width: none; }
   .drawing-on #drawHelp { display: block; }
   @media (max-width: 760px) { body { grid-template-columns: 1fr; grid-template-rows: 50vh 1fr; } #side { order: 2; border-right: 0; border-top: 1px solid var(--rule); } }
 </style>
@@ -54,12 +82,27 @@
   <div class="bar"><i id="progressBar" style="width:0"></i></div>
   <div class="fine" id="progress"></div>
 
+  <details class="guide" id="guide">
+    <summary>How to review</summary>
+    <ol>
+      <li>Go round the coast with <b>Next to review</b>. In each section, check the <b>official sources</b>: where there’s an official line, it’s already on the map and nothing needs doing.</li>
+      <li>Where there isn’t, open Natural England’s page for the stretch. Its report has a map for each part of the route (“chapter” maps). Keep a map open alongside this page.</li>
+      <li>For each extra (orange), choose <b>Keep</b> if it follows the approved route, or <b>Remove</b> if it doesn’t.</li>
+      <li>Where the approved route goes elsewhere, load the report’s map page as a <b>Map overlay</b>, line it up, then use <b>Draw a section</b>: choose <b>Approved route</b> (or <b>Proposed</b> where it’s not yet approved) and note the map you used. Click along the line; Cmd-Z takes back a point, Enter finishes. If there’s no official route at all and you know a better line, choose <b>My own guess</b>.</li>
+      <li>Tick <b>This section is reviewed</b>, and move on. Your work saves itself: in this browser at once, and on GitHub a few seconds later (the box under “Your decisions” always says which). Press <b>Rebuild the map now</b> whenever you want the public map to catch up.</li>
+    </ol>
+    <div class="fine">The <b>OpenStreetMap</b> background shows every footpath, sea wall and promenade, which is what most approved routes follow. Tick <b>Walking routes</b> to see named trails.</div>
+  </details>
+
   <h2>Section</h2>
   <div class="section-title" id="secTitle">–</div>
   <div class="fine" id="secMeta"></div>
+  <div class="sources" id="sources"></div>
+  <label class="reviewed-row"><input type="checkbox" id="reviewedBox"> This section is reviewed</label>
   <div class="row">
     <button id="prev" type="button">‹ Previous</button>
-    <button id="next" type="button" class="primary">Next with extras ›</button>
+    <button id="nextReview" type="button" class="primary">Next to review ›</button>
+    <button id="next" type="button">Next with extras ›</button>
     <select id="jump" aria-label="Go to a section"></select>
   </div>
   <div class="row">
@@ -71,12 +114,38 @@
   <h2>Draw a line</h2>
   <div class="row"><button id="drawBtn" type="button">Draw a section</button><button id="drawUndo" type="button" disabled>Undo point</button><button id="drawDone" type="button" disabled>Finish</button><button id="drawCancel" type="button" disabled>Cancel</button></div>
   <div class="fine" id="drawHelp">Click along the way the path should go. Its ends snap onto the nearest path within 300 m, so it joins up. Press Finish when done.</div>
+  <div id="drawKind">
+    <label><input type="radio" name="kind" value="approved" checked> <b>Approved route</b>: approved by the Secretary of State, traced from Natural England’s maps</label>
+    <label><input type="radio" name="kind" value="proposed"> <b>Proposed or undecided route</b>: in Natural England’s proposals, not yet approved</label>
+    <label><input type="radio" name="kind" value="guess"> <b>My own guess</b>: no official route here yet</label>
+    <input id="drawNote" type="text" placeholder="Note, e.g. Jaywick to Harwich, chapter 4, map 4b">
+  </div>
   <ul class="extras" id="drawnList"></ul>
+
+  <h2>Map overlay, for tracing</h2>
+  <div class="fine" id="ovHelp">Take a screenshot of one map page from Natural England’s report (on a Mac, Shift-Cmd-4 and drag), and load it here. Then line it up with two points you can recognise on both, such as a pier, a church or a road junction. Trace over it with <b>Draw a section</b>.</div>
+  <div class="row"><button id="ovLoad" type="button">Load a map image</button><input type="file" id="ovFile" accept="image/*" hidden>
+    <button id="ovAlign" type="button" disabled>Line it up</button><button id="ovRemove" type="button" disabled>Remove</button></div>
+  <div class="row"><label class="fine">See-through <input type="range" id="ovOpacity" min="15" max="100" value="60"></label>
+    <button id="ovHide" type="button" disabled>Hide</button></div>
+  <div id="ovStep"></div>
 
   <h2>Your decisions</h2>
   <div class="fine" id="decisionsSummary"></div>
-  <div class="row"><button id="download" type="button" class="primary">Download decisions</button><button id="loadFile" type="button">Load a decisions file</button><input type="file" id="fileIn" accept=".json,application/json" hidden></div>
-  <div class="fine">Saved in this browser as you go. To apply them to the map, put the downloaded <code>decisions.json</code> in <code>coastal-path/build</code> on GitHub, then run the build. Every later build applies it too.</div>
+  <div id="saveState">Loading…</div>
+  <div class="row"><button id="ghSave" type="button" class="primary">Save to GitHub</button><button id="ghBuild" type="button">Rebuild the map now</button></div>
+  <label class="fine"><input type="checkbox" id="ghAuto" checked> Save to GitHub automatically, a few seconds after each change</label>
+  <details class="gh" id="ghSettings">
+    <summary>GitHub settings (once per computer)</summary>
+    <div class="fine">Saving to GitHub needs a fine-grained access token for your site’s repository only, with <b>Contents: read and write</b> (and <b>Actions: read and write</b> for “Rebuild the map now”). It’s kept in this browser only.</div>
+    <label>Token <input type="password" id="ghToken" autocomplete="off" placeholder="github_pat_…"></label>
+    <label>Repository <input type="text" id="ghRepo" value="pwyckoff/pwyckoff.github.io"></label>
+    <label>Branch <input type="text" id="ghBranch" value="master"></label>
+    <label>File <input type="text" id="ghPath" value="coastal-path/build/decisions.json"></label>
+    <div class="row"><button id="ghSaveSettings" type="button">Keep these settings</button><button id="ghForget" type="button">Forget the token</button></div>
+  </details>
+  <div class="row"><button id="download" type="button">Download a copy</button><button id="loadFile" type="button">Add from a file</button><input type="file" id="fileIn" accept=".json,application/json" hidden></div>
+  <div class="fine">Your work is saved in this browser at once, and on GitHub (in <code>coastal-path/build/decisions.json</code>) as above, where every save is kept as a version. Opening this page on another computer picks up everything saved on GitHub. Each build applies the file.</div>
 
   <h2>Key</h2>
   <div class="key">
@@ -84,7 +153,9 @@
     <span class="sw" style="border-top-color:var(--undecided)"></span><span>Extra, not yet decided</span>
     <span class="sw" style="border-top-color:var(--kept)"></span><span>Extra you’ve kept</span>
     <span class="sw" style="border-top-color:var(--removed);border-top-style:dashed"></span><span>Extra you’ve removed</span>
-    <span class="sw" style="border-top-color:var(--drawn)"></span><span>Line you’ve drawn</span>
+    <span class="sw" style="border-top-color:var(--drawn)"></span><span>Line you’ve drawn (not yet built)</span>
+    <span class="sw" style="border-top-color:var(--official);border-top-style:dashed"></span><span>Approved or proposed route (built from your tracing)</span>
+    <span class="sw" style="border-top-color:#86B896;border-top-style:dashed"></span><span>Wales: alternative route (official, not counted)</span>
   </div>
 </aside>
 <div id="map"></div>
@@ -93,6 +164,9 @@
         integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"></script>
 <script>
 (async () => {
+  const STRETCHES = [{"name": "Silverdale to Cleveleys", "status": "approved, not open", "box": [53.85, -3.1, 54.2, -2.7], "links": [["Collection page", "https://gov.uk/government/collections/england-coast-path-silverdale-to-cleveleys"], ["Report 2: Bolton-le-Sands to Heysham", "https://assets.publishing.service.gov.uk/government/uploads/system/uploads/attachment_data/file/855007/silverdale-cleveleys-report-2.pdf"], ["Report 4: Lancaster to Glasson Dock", "https://assets.publishing.service.gov.uk/government/uploads/system/uploads/attachment_data/file/855019/silverdale-cleveleys-report-4.pdf"], ["Report 6: Fluke Hall to Cleveleys", "https://assets.publishing.service.gov.uk/government/uploads/system/uploads/attachment_data/file/855034/silverdale-cleveleys-report-6.pdf"]], "note": "Follows the Lancashire Coastal Way: Morecambe promenade, up the Lune to Lancaster, down to Glasson Dock, Pilling and Fluke Hall, then the Knott End to Fleetwood ferry across the Wyre. Reports 1, 3 and 5 are on the collection page."}, {"name": "Cleveleys to Pier Head, Liverpool (Fylde and Ribble)", "status": "approved; Cleveleys to Tarleton not yet open", "box": [53.6, -3.1, 53.9, -2.7], "links": [], "note": "Goes inland up the Ribble to cross near Preston, and back down the south bank to the Douglas at Tarleton and Hesketh Bank."}, {"name": "Silecroft to Silverdale", "status": "partly open; Greenodd to Silverdale approved, not open", "box": [54.05, -3.35, 54.32, -2.8], "links": [["Natural England’s proposals", "https://www.gov.uk/government/publications/king-charles-iii-england-coast-path-from-silecroft-to-silverdale-natural-englands-proposals"], ["Report 6: Kents Bank to Silverdale (the Kent estuary)", "https://assets.publishing.service.gov.uk/media/5e00eb87ed915d1f27e5dbc5/silecroft-silverdale-report-6.pdf"]], "note": "Natural England says the Duddon and Kent estuaries aren’t a fully continuous walk round their heads: check where the line stops and starts again before drawing across them."}, {"name": "Jaywick to Harwich", "status": "approved, not open", "box": [51.76, 1.05, 51.97, 1.3], "links": [["Collection page", "https://gov.uk/government/collections/england-coast-path-jaywick-to-harwich"], ["Overview, with the key map (Map A)", "https://assets.publishing.service.gov.uk/media/5a82b911e5274a2e87dc2a81/jaywick-harwich-overview.PDF"], ["Chapter 1: Jaywick to Holland-on-Sea (maps 1a–1e)", "https://assets.publishing.service.gov.uk/media/5a75a16ee5274a4368298c0f/jaywick-harwich-chapter-1.pdf"], ["Chapter 2: Holland-on-Sea to Walton (maps 2a–2e)", "https://assets.publishing.service.gov.uk/media/5a750bbe40f0b6397f35d3c9/jaywick-harwich-chapter-2.pdf"], ["Chapter 3: Walton to Walton Mere (maps 3a–3d)", "https://assets.publishing.service.gov.uk/media/5a81e2aae5274a2e8ab5659a/jaywick-harwich-chapter-3.pdf"], ["Chapter 4: Walton Mere to Beaumont Quay (maps 4a–4e)", "https://assets.publishing.service.gov.uk/media/5a82d63be5274a2e8ab5998f/jaywick-harwich-chapter-4.pdf"], ["Chapter 5: Beaumont Quay to Dovercourt (maps 5a–5g)", "https://assets.publishing.service.gov.uk/media/5a82a414ed915d74e3402d17/jaywick-harwich-chapter-5.pdf"], ["Chapter 6: Dovercourt to Harwich (maps 6a–6b)", "https://assets.publishing.service.gov.uk/media/5a82df00e5274a2e87dc3657/jaywick-harwich-chapter-6.pdf"]], "note": "Seafront promenades and sea walls to Walton, round the Naze; at Hamford Water the trail runs some way inland rather than along the sea wall, with new paths near Great Oakley."}, {"name": "Salcott to Jaywick", "status": "approved, not open", "box": [51.74, 0.82, 51.9, 1.15], "links": [["Collection page", "https://gov.uk/government/collections/england-coast-path-salcott-to-jaywick"], ["Overview", "https://assets.publishing.service.gov.uk/media/5f808dabd3bf7f47085006f6/salcott-jaywick-overview.PDF"], ["Report 2: The Strood to Fingringhoe", "https://assets.publishing.service.gov.uk/media/5f808ff7d3bf7f4707c73ba5/salcott-jaywick-report-2.PDF"], ["Report 5: Brightlingsea Hard to Stone Point, Point Clear", "https://assets.publishing.service.gov.uk/media/5f8090c28fa8f50450397cdd/salcott-jaywick-report-5.PDF"], ["Report 6: Point Clear to Lion Point, Jaywick", "https://assets.publishing.service.gov.uk/media/5f80910ad3bf7f4712db7a7f/salcott-jaywick-report-6.PDF"]], "note": "Right round the Colne: Langenhoe, Fingringhoe, Rowhedge, the Colne Causeway in Colchester, then down via Wivenhoe and Alresford Creek to Brightlingsea, Point Clear and St Osyth. Reports 1, 3 and 4 are on the collection page."}, {"name": "Harwich to Shotley Gate", "status": "Suffolk shore open; Essex shore approved, not open", "box": [51.92, 1.0, 51.99, 1.29], "links": [["Natural England’s proposals", "https://www.gov.uk/government/publications/king-charles-iii-england-coast-path-from-harwich-to-shotley-gate-natural-englands-proposals"], ["Report 3", "https://assets.publishing.service.gov.uk/government/uploads/system/uploads/attachment_data/file/850430/harwich-shotley-gate-report-3.PDF"], ["Report 5", "https://assets.publishing.service.gov.uk/media/5de7efb440f0b6089914c201/harwich-shotley-gate-report-5.PDF"]], "note": "The Essex shore runs from Harwich via Ramsey, Wrabness and Mistley to Manningtree, crossing the Stour at Cattawade; it turns inland at Wrabness and Stone Point."}, {"name": "Gretna to Allonby", "status": "partly open; Kirkandrews to Drumburgh approved, not open", "box": [54.7, -3.5, 55.0, -2.9], "links": [["Collection page", "https://www.gov.uk/government/collections/england-coast-path-gretna-to-allonby"], ["Chapter 2", "https://assets.publishing.service.gov.uk/government/uploads/system/uploads/attachment_data/file/537599/gretna-allonby-report-chapter-2.pdf"], ["Chapter 3", "https://assets.publishing.service.gov.uk/media/5a7560eb40f0b6397f35df7d/gretna-allonby-report-chapter-3.pdf"]], "note": "Kirkandrews to Drumburgh goes by Burgh Marsh and Bowness-on-Solway; Burgh Marsh has no existing walked route."}, {"name": "Highcliffe to Calshot", "status": "two lengths approved; the rest undecided", "box": [50.7, -1.72, 50.84, -1.3], "links": [["Collection page", "https://www.gov.uk/government/collections/england-coast-path-highcliffe-to-calshot"], ["Chapter 3", "https://assets.publishing.service.gov.uk/government/uploads/system/uploads/attachment_data/file/684589/highcliffe-calshot-chapter-3.PDF"]], "note": "Approved: Hurst Spit to Lymington Bridge, and Lower Exbury House to Calshot. Highcliffe to Hurst Spit, and Lymington to Exbury (Sowley, Beaulieu), are undecided: draw those as proposed."}, {"name": "Lulworth Cove to Highcliffe", "status": "mostly open; Lulworth to Kimmeridge approved; Christchurch Harbour undecided", "box": [50.58, -2.3, 50.76, -1.7], "links": [["Collection page", "https://www.gov.uk/government/collections/king-charles-iii-england-coast-path-lulworth-cove-to-highcliffe"], ["Lulworth Cove to Kimmeridge Bay, report 1", "https://assets.publishing.service.gov.uk/media/6877c124760bf6cedaf5bd53/lulworth-cove-kimmeridge-bay-report-1.pdf"]], "note": "The Lulworth firing ranges are walkable only when firing stops. Southbourne to Mudeford Quay (Christchurch Harbour) had its approval quashed on 4 November 2026: leave it undecided."}, {"name": "Lyme Regis to Rufus Castle", "status": "lengths 1–4 approved, not open; the rest undecided", "box": [50.5, -2.95, 50.74, -2.42], "links": [], "note": "Chesil, the Fleet, Weymouth and Portland."}, {"name": "Isle of Wight", "status": "partly open; more approved, not open", "box": [50.57, -1.6, 50.78, -1.06], "links": [["Natural England’s proposals", "https://www.gov.uk/government/publications/king-charles-iii-england-coast-path-on-the-isle-of-wight-natural-englands-proposals"]], "note": "Open from Culver Down round the south to Colwell Chine, and Thorness to Cowes. The Medina is crossed by the Cowes floating bridge."}, {"name": "Isle of Sheppey", "status": "partly open", "box": [51.34, 0.72, 51.45, 0.95], "links": [["Collection page", "https://www.gov.uk/government/collections/king-charles-iii-england-coast-path-isle-of-sheppey"]], "note": "Leysdown round to Minster is open; Oak Lane to Hens Brook is undecided, and Ferry Road has a long inland diversion."}, {"name": "Bawdsey to Aldeburgh", "status": "open", "box": [51.98, 1.35, 52.18, 1.65], "links": [["Collection page", "https://www.gov.uk/government/collections/king-charles-iii-england-coast-path-bawdsey-to-aldeburgh"], ["Report 2", "https://assets.publishing.service.gov.uk/media/60119667d3bf7f05c2040b32/bawdsey-aldeburgh-report-2.PDF"]], "note": "Uses the Butley Ferry; round the Alde and Ore via Snape."}, {"name": "Aust to Brean Down", "status": "mostly open", "box": [51.25, -3.05, 51.62, -2.55], "links": [["Report 6", "https://assets.publishing.service.gov.uk/government/uploads/system/uploads/attachment_data/file/821057/aust-brean-down-report-6.PDF"]], "note": "Crosses the Avon on the M5 bridge at Avonmouth, and the Axe at Brean Cross Sluice."}, {"name": "Combe Martin to Marsland Mouth", "status": "open", "box": [50.9, -4.6, 51.22, -4.0], "links": [["Report 5", "https://assets.publishing.service.gov.uk/media/5e02244fed915d1fa044af6f/combe-martin-marsland-mouth-report-5.PDF"], ["Report 7", "https://assets.publishing.service.gov.uk/media/5e02247fed915d1f7e3912ac/combe-martin-marsland-mouth-report-7.PDF"]], "note": "Leaves the South West Coast Path at Barnstaple (the Taw bridge) and crosses the Torridge at Bideford Long Bridge."}, {"name": "Cremyll to Kingswear", "status": "open", "box": [50.2, -4.2, 50.4, -3.55], "links": [["Report 5", "https://assets.publishing.service.gov.uk/media/5efdf79ee90e075c5674db86/cremyll-kingswear-report-5.PDF"]], "note": "Fords the Erme at low tide between the slipways at Mothecombe and Wonwell, with a high-tide route inland."}, {"name": "Birkenhead to the Welsh border", "status": "open", "box": [53.2, -3.25, 53.45, -2.95], "links": [["Report 3", "https://assets.publishing.service.gov.uk/media/5fd8d2c6e90e071bdc56f71a/birkenhead-welsh-border-report-3.PDF"]], "note": "Ends at the border on Burton Marsh; a link path joins the Wales Coast Path at Hawarden."}];
+  const TO_TRACE = [[53.68, -3.35, 54.30, -2.70], [51.76, 0.82, 51.965, 1.30], [50.50, -2.95, 50.74, -2.42], [50.60, -2.27, 50.645, -2.10],
+    [50.70, -1.70, 50.84, -1.30], [50.57, -1.60, 50.78, -1.06], [51.34, 0.72, 51.45, 0.95], [54.88, -3.30, 54.97, -3.00]];
   const COAST_ORDER = [["Berwick", 55.77, -2.0], ["Bamburgh", 55.61, -1.71], ["Amble", 55.33, -1.58], ["Tynemouth", 55.02, -1.42], ["Sunderland", 54.91, -1.37], ["Hartlepool", 54.69, -1.18], ["Redcar", 54.62, -1.06], ["Whitby", 54.49, -0.61], ["Scarborough", 54.28, -0.4], ["Flamborough", 54.12, -0.08], ["Bridlington", 54.08, -0.19], ["Hornsea", 53.91, -0.17], ["Spurn Head", 53.58, 0.11], ["Hull", 53.74, -0.33], ["Humber Bridge", 53.71, -0.45], ["Grimsby", 53.57, -0.08], ["Mablethorpe", 53.34, 0.26], ["Skegness", 53.14, 0.34], ["Boston", 52.98, -0.02], ["Sutton Bridge", 52.77, 0.19], ["King’s Lynn", 52.75, 0.4], ["Hunstanton", 52.94, 0.49], ["Wells", 52.96, 0.85], ["Cromer", 52.93, 1.3], ["Great Yarmouth", 52.61, 1.73], ["Lowestoft", 52.48, 1.75], ["Southwold", 52.33, 1.68], ["Aldeburgh", 52.15, 1.6], ["Felixstowe", 51.96, 1.35], ["Shotley Gate", 51.95, 1.27], ["Manningtree", 51.94, 1.07], ["Harwich", 51.94, 1.28], ["Clacton", 51.79, 1.15], ["Mersea", 51.78, 0.92], ["Maldon", 51.73, 0.68], ["Burnham-on-Crouch", 51.63, 0.81], ["Southend", 51.54, 0.71], ["Tilbury", 51.46, 0.36], ["Woolwich", 51.49, 0.07], ["Gravesend", 51.44, 0.37], ["Sheppey", 51.4, 0.85], ["Whitstable", 51.36, 1.03], ["Margate", 51.39, 1.38], ["Ramsgate", 51.33, 1.42], ["Dover", 51.12, 1.31], ["Folkestone", 51.08, 1.17], ["Dungeness", 50.91, 0.98], ["Hastings", 50.85, 0.58], ["Eastbourne", 50.77, 0.29], ["Brighton", 50.82, -0.14], ["Worthing", 50.81, -0.37], ["Selsey", 50.73, -0.79], ["Portsmouth", 50.8, -1.09], ["Southampton", 50.9, -1.4], ["Lymington", 50.75, -1.55], ["Bournemouth", 50.72, -1.88], ["Swanage", 50.61, -1.96], ["Weymouth", 50.61, -2.45], ["Lyme Regis", 50.72, -2.94], ["Exmouth", 50.62, -3.41], ["Torquay", 50.46, -3.53], ["Start Point", 50.22, -3.64], ["Plymouth", 50.37, -4.14], ["Fowey", 50.33, -4.64], ["Falmouth", 50.15, -5.07], ["The Lizard", 49.96, -5.2], ["Penzance", 50.12, -5.54], ["Land’s End", 50.07, -5.71], ["St Ives", 50.21, -5.48], ["Newquay", 50.41, -5.08], ["Padstow", 50.54, -4.94], ["Bude", 50.83, -4.55], ["Hartland", 51.02, -4.53], ["Bideford", 51.02, -4.21], ["Ilfracombe", 51.21, -4.12], ["Minehead", 51.21, -3.47], ["Weston-super-Mare", 51.35, -2.98], ["Portishead", 51.48, -2.77], ["Aust", 51.6, -2.63], ["Chepstow", 51.64, -2.67], ["Newport", 51.58, -2.99], ["Cardiff", 51.46, -3.17], ["Barry", 51.39, -3.27], ["Porthcawl", 51.48, -3.7], ["Swansea", 51.62, -3.94], ["Gower", 51.57, -4.29], ["Llanelli", 51.68, -4.16], ["Carmarthen", 51.86, -4.31], ["Tenby", 51.67, -4.7], ["Milford Haven", 51.71, -5.03], ["St Davids", 51.88, -5.27], ["Fishguard", 52.0, -4.98], ["Cardigan", 52.08, -4.66], ["Aberystwyth", 52.41, -4.08], ["Aberdyfi", 52.54, -4.05], ["Barmouth", 52.72, -4.05], ["Porthmadog", 52.93, -4.13], ["Pwllheli", 52.89, -4.42], ["Aberdaron", 52.8, -4.71], ["Caernarfon", 53.14, -4.27], ["Holyhead", 53.31, -4.63], ["Amlwch", 53.41, -4.34], ["Beaumaris", 53.26, -4.09], ["Bangor", 53.23, -4.13], ["Conwy", 53.28, -3.83], ["Rhyl", 53.32, -3.49], ["Flint", 53.25, -3.13], ["Chester", 53.19, -2.89], ["Birkenhead", 53.39, -3.01], ["Southport", 53.65, -3.01], ["Lytham", 53.74, -2.96], ["Blackpool", 53.82, -3.05], ["Fleetwood", 53.92, -3.01], ["Morecambe", 54.07, -2.86], ["Arnside", 54.2, -2.83], ["Barrow", 54.11, -3.23], ["Millom", 54.21, -3.27], ["Ravenglass", 54.35, -3.41], ["Whitehaven", 54.55, -3.59], ["Maryport", 54.71, -3.5], ["Silloth", 54.87, -3.39], ["Gretna", 54.99, -3.07]];
   const STORE = 'coastPathReview.v1';
   const $ = s => document.querySelector(s);
@@ -119,9 +193,50 @@
   const renderer = L.canvas({ tolerance: 7 });
 
   // ---- Decisions, kept in this browser
-  let D = { version: 1, removed: [], kept: [], drawn: [], reviewed: [] };
-  try { const s = JSON.parse(localStorage.getItem(STORE)); if (s && s.version === 1) D = Object.assign(D, s); } catch (e) { /* fresh */ }
-  const save = () => { try { localStorage.setItem(STORE, JSON.stringify(D)); } catch (e) { /* full or blocked */ } };
+  // Every change carries a time (D.t, by item), so two copies can be merged: for each item the
+  // later change wins, and deleting or un-ticking something is remembered, not just forgotten.
+  const blank = () => ({ version: 1, removed: [], kept: [], drawn: [], reviewed: [], t: {} });
+  let D = blank();
+  try { const s = JSON.parse(localStorage.getItem(STORE)); if (s && s.version === 1) D = Object.assign(blank(), s); } catch (e) { /* fresh */ }
+  const newId = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`);
+  D.drawn.forEach(d => { if (!d.id) d.id = newId(); });
+  const stamp = k => { D.t = D.t || {}; D.t[k] = Date.now(); };
+  function mergeDecisions(A, B) {          // B's later changes win over A's; ties keep B
+    A = Object.assign(blank(), A || {}); B = Object.assign(blank(), B || {});
+    const T = (S, k) => (S.t || {})[k] || 0, out = blank(), pick = {};
+    const put = (k, v, t) => { if (!pick[k] || t >= pick[k].t) pick[k] = { v, t }; };
+    for (const S of [A, B]) {
+      S.removed.forEach(r => put('x:' + r.key, { list: 'removed', r }, T(S, 'x:' + r.key)));
+      S.kept.forEach(r => put('x:' + r.key, { list: 'kept', r }, T(S, 'x:' + r.key)));
+      S.drawn.forEach(d => { if (d.id) put('d:' + d.id, { list: 'drawn', r: d }, T(S, 'd:' + d.id)); });
+      S.reviewed.forEach(n => put('r:' + n, { list: 'reviewed', r: n }, T(S, 'r:' + n)));
+      // A stamped item that's in none of the lists was cleared, deleted or un-ticked then
+      Object.entries(S.t || {}).forEach(([k, t]) => {
+        const has = k.startsWith('x:') ? S.removed.some(r => 'x:' + r.key === k) || S.kept.some(r => 'x:' + r.key === k)
+          : k.startsWith('d:') ? S.drawn.some(d => 'd:' + d.id === k) : S.reviewed.some(n => 'r:' + n === k);
+        if (!has) put(k, { list: null }, t);
+      });
+    }
+    Object.entries(pick).forEach(([k, { v, t }]) => { if (v.list) out[v.list].push(v.r); if (t) out.t[k] = t; });
+    return out;
+  }
+  const listsJSON = S => JSON.stringify([S.removed, S.kept, S.drawn, S.reviewed]);
+  let pushed = null;                       // the lists as last saved to GitHub
+  try { pushed = localStorage.getItem(STORE + '.pushed'); } catch (e) { /* none */ }
+  let storeFailed = false;
+  const save = () => {
+    try { localStorage.setItem(STORE, JSON.stringify(D)); storeFailed = false; }
+    catch (e) { storeFailed = true; }
+    renderSaveState();
+    scheduleAutoSave();
+  };
+  // Ask the browser to keep this site's data, rather than clear it when space is short or the site is unvisited
+  try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) { /* not offered */ }
+  // A second tab: keep this one in step with what the other saved
+  window.addEventListener('storage', ev => {
+    if (ev.key !== STORE || !ev.newValue) return;
+    try { D = mergeDecisions(D, JSON.parse(ev.newValue)); afterDecisionsChanged(); } catch (e) { /* ignore */ }
+  });
 
   // ---- The built map
   let fc;
@@ -152,18 +267,23 @@
   const kindOf = p => p.source === 'ferry' ? `${p.via}` : p.source === 'guess' ? `Guess: ${p.via}` : `${p.via || 'Other mapped path'}`;
 
   // Official lines: one layer; extras: one layer each, so each can be styled by its status
-  const official = [], extras = [], builtDrawn = [];
+  const official = [], extras = [], builtDrawn = [], officialInfo = [], alternatives = [];
   (fc.features || []).forEach(f => {
     const g = f.geometry && f.geometry.coordinates;
     if (!Array.isArray(g) || g.length < 2) return;
     const c = g.map(([lo, la]) => [la, lo]), p = f.properties || {};
-    if (p.source === 'official') { official.push(c); return; }
-    if (p.via === 'drawn by you') { builtDrawn.push(c); return; }      // already yours: not an extra to decide on
+    if (p.source === 'official') { official.push(c); officialInfo.push({ c, stretch: p.stretch, via: p.via }); return; }
+    if (p.via === 'drawn by you' || p.source === 'proposed' || p.source === 'approved') { builtDrawn.push({ c, proposed: p.source !== 'guess' }); return; }   // already yours
+    if (p.source === 'alternative') { alternatives.push(c); return; }   // Wales' official alternatives: nothing to decide
+    if (p.source === 'official') return;
     const mid = c[c.length >> 1];
     extras.push({ c, p, key: keyOf(p.via || p.source, c), sec: sectionOf(mid[0], mid[1]), mi: miles(c), kind: kindOf(p) });
   });
   // Lines you drew that a build has already added, shown faintly beneath the ones in this browser
-  if (builtDrawn.length) L.polyline(builtDrawn, { renderer, color: getComputedStyle(document.documentElement).getPropertyValue('--drawn'), weight: 3, opacity: .5, interactive: false }).addTo(map);
+  if (alternatives.length) L.polyline(alternatives, { renderer, interactive: false, color: '#86B896', weight: 2, opacity: .9, dashArray: '3 4' }).addTo(map);
+  builtDrawn.forEach(d => L.polyline(d.c, { renderer, interactive: false, weight: 3,
+    ...(d.proposed ? { color: getComputedStyle(document.documentElement).getPropertyValue('--official'), dashArray: '8 5', opacity: .9 }
+                   : { color: getComputedStyle(document.documentElement).getPropertyValue('--drawn'), opacity: .5 }) }).addTo(map));
   const officialLayer = L.polyline(official, { renderer, color: getComputedStyle(document.documentElement).getPropertyValue('--official'), weight: 2, opacity: .65, interactive: false }).addTo(map);
 
   const statusOf = x => D.removed.some(r => r.key === x.key) ? 'removed' : D.kept.some(r => r.key === x.key) ? 'kept' : 'undecided';
@@ -173,13 +293,60 @@
     : { color: css('--undecided'), weight: 4.5, opacity: .95, dashArray: null };
   extras.forEach((x, i) => {
     x.layer = L.polyline(x.c, { renderer, ...styleFor(statusOf(x)) }).addTo(map);
-    x.layer.on('click', () => { highlight(i); if (x.sec !== cur) { cur = x.sec; showSection(false); highlight(i); } });
+    x.layer.on('click', () => {
+      if (drawing || ovStep !== null) return;          // a click while drawing or lining up is a point, not a choice
+      highlight(i); if (x.sec !== cur) { cur = x.sec; showSection(false); highlight(i); }
+    });
   });
 
   // Sections: the stretch between each pair of neighbouring towns
   const sections = COAST_ORDER.slice(1).map((t, i) => ({ i, name: `${COAST_ORDER[i][0]} to ${t[0]}`, items: [] }));
   extras.forEach((x, i) => sections[x.sec].items.push(i));
   const withExtras = sections.filter(s => s.items.length);
+  // Official line per section: how much, and which Natural England stretches (or Wales)
+  officialInfo.forEach(o => {
+    const mid = o.c[o.c.length >> 1], sec = sections[sectionOf(mid[0], mid[1])];
+    sec.officialMi = (sec.officialMi || 0) + miles(o.c);
+    if (o.stretch) (sec.stretches = sec.stretches || new Set()).add(o.stretch);
+    if (/Wales/.test(o.via || '')) sec.welsh = true;
+  });
+  const names = COAST_ORDER.map(t => t[0]);
+  const wStart = names.indexOf('Chepstow'), wEnd = names.indexOf('Chester');
+  sections.forEach(s => { if (s.i >= wStart && s.i < wEnd) s.welsh = true; });
+  const PROGRESS_MAP = 'https://assets.publishing.service.gov.uk/media/6aea0cd50b4ef57b15121f78/coastal-access-england-map.pdf';
+  // The stretches whose area overlaps this section's
+  function stretchesFor(s) {
+    const [, a0, a1] = COAST_ORDER[s.i], [, b0, b1] = COAST_ORDER[s.i + 1];
+    const S = Math.min(a0, b0) - .03, N = Math.max(a0, b0) + .03, W = Math.min(a1, b1) - .05, E = Math.max(a1, b1) + .05;
+    const hit = ([s0, w0, n0, e0]) => s0 <= N && n0 >= S && w0 <= E && e0 >= W;
+    return { stretches: STRETCHES.filter(x => hit(x.box)), toTrace: TO_TRACE.some(hit) };
+  }
+  function stretchHtml(x) {
+    return `<div class="stretch"><div><span class="st-name">${esc(x.name)}</span> <span class="st-status">(${esc(x.status)})</span></div>
+      ${x.note ? `<div class="st-note">${esc(x.note)}</div>` : ''}
+      ${x.links.length ? `<ul>${x.links.map(([t, u]) => `<li><a href="${esc(u)}" target="_blank" rel="noopener">${esc(t)}</a></li>`).join('')}</ul>`
+        : `<div class="fine">Its reports are on gov.uk: use the search link below.</div>`}</div>`;
+  }
+  function sourcesFor(s) {
+    const found = stretchesFor(s);
+    const extra = (found.toTrace ? `<div class="to-trace">Natural England has an approved or proposed route around here that isn’t in its open data yet, so the build doesn’t guess it: trace it from the maps below.</div>` : '')
+      + found.stretches.map(stretchHtml).join('');
+    return general(s) + extra;
+  }
+  function general(s) {
+    const [a, b] = s.name.split(' to ');
+    const offMi = s.officialMi || 0, st = s.stretches ? [...s.stretches] : [];
+    const covered = offMi >= 0.1 ? `<b>Official line:</b> ${offMi.toFixed(1)} mi${st.length ? `, from ${st.map(esc).join('; ')}` : ''}.`
+      : '<b>No official line in this section yet.</b>';
+    if (s.welsh) return `${covered}<ul>
+      <li><a href="https://www.walescoastpath.gov.uk/" target="_blank" rel="noopener">Wales Coast Path: official route map</a></li>
+      <li><a href="https://datamap.gov.wales/layers/inspire-nrw:NRW_WALES_COASTAL_PATH" target="_blank" rel="noopener">Natural Resources Wales: the official line on DataMapWales</a></li></ul>`;
+    const q = encodeURIComponent(`King Charles III England Coast Path ${a} ${b}`);
+    return `${covered}<ul>
+      <li><a href="https://www.gov.uk/search/all?keywords=${q}&order=relevance" target="_blank" rel="noopener">Natural England’s page for this stretch</a> (its report has a map for each part of the route)</li>
+      <li><a href="${PROGRESS_MAP}" target="_blank" rel="noopener">Natural England’s progress map</a> (which stretches are open, approved or proposed, November 2026)</li>
+      <li><a href="https://www.nationaltrail.co.uk/" target="_blank" rel="noopener">National Trails map</a> (open sections, with GPS downloads)</li></ul>`;
+  }
   $('#jump').innerHTML = sections.map(s => `<option value="${s.i}">${s.i + 1}. ${esc(s.name)} (${s.items.length})</option>`).join('');
 
   let cur = (withExtras[0] || sections[0]).i;
@@ -189,8 +356,8 @@
   function renderProgress() {
     const decided = extras.filter(x => statusOf(x) !== 'undecided').length;
     const doneSecs = withExtras.filter(sectionDone).length;
-    $('#progressBar').style.width = `${extras.length ? 100 * decided / extras.length : 0}%`;
-    $('#progress').textContent = `${doneSecs} of ${withExtras.length} sections done · ${decided} of ${extras.length} extras decided`;
+    $('#progressBar').style.width = `${100 * D.reviewed.length / sections.length}%`;
+    $('#progress').textContent = `${D.reviewed.length} of ${sections.length} sections reviewed · ${decided} of ${extras.length} extras decided`;
     $('#decisionsSummary').textContent = `${D.kept.length} kept, ${D.removed.length} removed, ${D.drawn.length} drawn.`;
   }
   function showSection(fit = true) {
@@ -199,7 +366,9 @@
     $('#jump').value = String(cur);
     $('#secTitle').textContent = `${cur + 1}. ${s.name}`;
     const mi = s.items.reduce((m, i) => m + extras[i].mi, 0);
-    $('#secMeta').textContent = s.items.length ? `${s.items.length} extras, ${mi.toFixed(1)} mi` : 'No extras here: all official route.';
+    $('#secMeta').textContent = s.items.length ? `${s.items.length} extras, ${mi.toFixed(1)} mi` : 'No extras here.';
+    $('#sources').innerHTML = sourcesFor(s);
+    $('#reviewedBox').checked = D.reviewed.includes(s.name);
     $('#extras').innerHTML = s.items.map(i => {
       const x = extras[i], st = statusOf(x);
       return `<li class="status-${st}" data-i="${i}"><div class="what"><span class="sw"></span><span class="kind">${esc(x.kind)}</span><span class="mi">${x.mi.toFixed(2)} mi</span></div>
@@ -224,6 +393,7 @@
     D.kept = D.kept.filter(r => r.key !== x.key);
     if (what === 'remove') D.removed.push(rec);
     if (what === 'keep') D.kept.push({ key: rec.key, via: rec.via });
+    stamp('x:' + x.key);
     save();
     x.layer.setStyle(styleFor(statusOf(x)));
     showSection(false);
@@ -244,8 +414,19 @@
     const x = extras[Number(li.dataset.i)]; x.layer.setStyle(styleFor(statusOf(x)));
   });
   $('#keepAll').addEventListener('click', () => {
-    sections[cur].items.forEach(i => { if (statusOf(extras[i]) === 'undecided') { D.kept.push({ key: extras[i].key, via: extras[i].p.via || extras[i].p.source }); extras[i].layer.setStyle(styleFor('kept')); } });
+    sections[cur].items.forEach(i => { if (statusOf(extras[i]) === 'undecided') { D.kept.push({ key: extras[i].key, via: extras[i].p.via || extras[i].p.source }); stamp('x:' + extras[i].key); extras[i].layer.setStyle(styleFor('kept')); } });
     save(); showSection(false);
+  });
+  $('#reviewedBox').addEventListener('change', ev => {
+    const name = sections[cur].name;
+    D.reviewed = D.reviewed.filter(n => n !== name);
+    if (ev.target.checked) D.reviewed.push(name);
+    stamp('r:' + name);
+    save(); renderProgress();
+  });
+  $('#nextReview').addEventListener('click', () => {
+    const later = sections.find(s => s.i > cur && !D.reviewed.includes(s.name)) || sections.find(s => !D.reviewed.includes(s.name));
+    if (later) { cur = later.i; showSection(); }
   });
   $('#prev').addEventListener('click', () => { if (cur > 0) { cur--; showSection(); } });
   $('#next').addEventListener('click', () => {
@@ -276,13 +457,13 @@
     }
     return bp || pt;
   }
-  let drawing = null, drawnLayers = [];
+  let drawing = null, drawnLayers = [], ovStep = null;
   const drawStyle = { color: css('--drawn'), weight: 4, opacity: .95 };
   function renderDrawn() {
     drawnLayers.forEach(l => map.removeLayer(l));
     drawnLayers = D.drawn.map(d => L.polyline(d.coords, { renderer, ...drawStyle }).addTo(map));
     $('#drawnList').innerHTML = D.drawn.map((d, i) => `<li class="status-drawn" data-d="${i}"><div class="what"><span class="sw"></span>
-      <span class="kind">Drawn line ${i + 1}</span><span class="mi">${miles(d.coords).toFixed(2)} mi</span></div>
+      <span class="kind">${d.kind === 'guess' ? 'Your guess' : d.kind === 'approved' ? 'Approved route' : 'Proposed route'}${d.note ? `: ${esc(d.note)}` : ''}${d.section ? ` <span class="fine">(${esc(d.section)})</span>` : ''}</span><span class="mi">${miles(d.coords).toFixed(2)} mi</span></div>
       <div class="acts"><button type="button" data-dact="show">Show</button><button type="button" data-dact="delete">Delete</button></div></li>`).join('');
     renderProgress();
   }
@@ -290,9 +471,10 @@
     const b = ev.target.closest('button[data-dact]'); if (!b) return;
     const i = Number(b.closest('li').dataset.d);
     if (b.dataset.dact === 'show') map.fitBounds(L.latLngBounds(D.drawn[i].coords), { padding: [80, 80], maxZoom: 16 });
-    else { D.drawn.splice(i, 1); save(); renderDrawn(); }
+    else { stamp('d:' + D.drawn[i].id); D.drawn.splice(i, 1); save(); renderDrawn(); }
   });
   function setDrawing(on) {
+    if (on) map.doubleClickZoom.disable(); else map.doubleClickZoom.enable();
     document.body.classList.toggle('drawing-on', on);
     $('#map').classList.toggle('drawing', on);
     $('#drawBtn').disabled = on; $('#drawUndo').disabled = !on; $('#drawDone').disabled = !on; $('#drawCancel').disabled = !on;
@@ -304,6 +486,11 @@
     drawing.layer.setLatLngs(drawing.pts);
   });
   $('#drawUndo').addEventListener('click', () => { if (drawing) { drawing.pts.pop(); drawing.layer.setLatLngs(drawing.pts); } });
+  document.addEventListener('keydown', ev => {
+    if (!drawing || ev.target.closest('input, textarea')) return;
+    if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === 'z') { ev.preventDefault(); $('#drawUndo').click(); }
+    if (ev.key === 'Enter') { ev.preventDefault(); $('#drawDone').click(); }
+  });
   $('#drawCancel').addEventListener('click', () => { if (drawing) map.removeLayer(drawing.layer); drawing = null; setDrawing(false); });
   $('#drawDone').addEventListener('click', () => {
     if (!drawing) return;
@@ -311,7 +498,12 @@
     map.removeLayer(drawing.layer);
     if (pts.length >= 2) {
       pts[0] = snap(pts[0]); pts[pts.length - 1] = snap(pts[pts.length - 1]);
-      D.drawn.push({ coords: pts.map(([a, b]) => [+a.toFixed(5), +b.toFixed(5)]), section: sections[cur].name });
+      const kind = document.querySelector('input[name=kind]:checked').value;
+      const id = newId();
+      D.drawn.push({ id, coords: pts.map(([a, b]) => [+a.toFixed(5), +b.toFixed(5)]), section: sections[cur].name,
+                     kind, note: $('#drawNote').value.trim() });
+      stamp('d:' + id);
+      $('#drawNote').value = '';
       save();
     }
     drawing = null; setDrawing(false); renderDrawn();
@@ -319,7 +511,7 @@
 
   // ---- Saving to a file, and loading one
   $('#download').addEventListener('click', () => {
-    const out = { version: 1, saved: new Date().toISOString(), note: 'Decisions from review.html: removed extras, kept extras, and lines drawn by hand.', ...D };
+    const out = decisionsFile();
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([JSON.stringify(out, null, 1)], { type: 'application/json' }));
     a.download = 'decisions.json'; document.body.append(a); a.click(); a.remove();
@@ -330,13 +522,239 @@
     try {
       const d = JSON.parse(await f.text());
       if (d.version !== 1) throw new Error('not a decisions file');
-      D = { version: 1, removed: d.removed || [], kept: d.kept || [], drawn: d.drawn || [], reviewed: d.reviewed || [] };
-      save(); extras.forEach(x => x.layer.setStyle(styleFor(statusOf(x)))); renderDrawn(); showSection(false);
+      (d.drawn || []).forEach(x => { if (!x.id) x.id = newId(); });
+      D = mergeDecisions(d, D);
+      save(); afterDecisionsChanged();
     } catch (e) { alert(`Couldn’t read that file: ${e.message}`); }
   });
 
+  // ---- Map overlay. The image is placed by a similarity transform (scale, turn, shift) from its
+  // pixels to Web Mercator at zoom 0, so it stays lined up at every zoom.
+  const ovPane = map.createPane('ovPane');
+  ovPane.style.zIndex = 350;                       // above the base map, below the path lines
+  ovPane.classList.add('ov-pane');
+  const ovImg = document.createElement('img');
+  ovImg.alt = '';
+  ovPane.append(ovImg);
+  let ov = null, ovPairs = [], ovMarks = [];
+  const P0 = ll => map.project(ll, 0), LL0 = p => map.unproject(p, 0);
+  function ovRender() {
+    if (!ov) { ovImg.style.display = 'none'; return; }
+    const k = Math.pow(2, map.getZoom()), o = map.getPixelOrigin(), [a, b, c, d] = ov.A, [tx, ty] = ov.t;
+    ovImg.style.display = ov.hidden ? 'none' : 'block';
+    ovImg.style.opacity = String($('#ovOpacity').value / 100);
+    ovImg.style.width = ov.w + 'px'; ovImg.style.height = ov.h + 'px';
+    ovImg.style.transform = `matrix(${k * a}, ${k * c}, ${k * b}, ${k * d}, ${k * tx - o.x}, ${k * ty - o.y})`;
+  }
+  map.on('zoomstart', () => { ovImg.style.visibility = 'hidden'; });
+  map.on('zoomend viewreset moveend', () => { ovImg.style.visibility = 'visible'; ovRender(); });
+  const idb = (() => {
+    let dbp = null;
+    const open = () => dbp || (dbp = new Promise((res, rej) => {
+      const r = indexedDB.open('coastPathReview', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('kv');
+      r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+    }));
+    const tx = (mode, fn) => open().then(db => new Promise((res, rej) => {
+      const t = db.transaction('kv', mode), q = fn(t.objectStore('kv'));
+      t.oncomplete = () => res(q && q.result); t.onerror = () => rej(t.error);
+    }));
+    return { get: k => tx('readonly', s => s.get(k)), put: (k, v) => tx('readwrite', s => s.put(v, k)), del: k => tx('readwrite', s => s.delete(k)) };
+  })();
+  function ovSave() {
+    idb.put('overlay', { src: ov.src, w: ov.w, h: ov.h, A: ov.A, t: ov.t }).catch(() => { /* lasts this session */ });
+  }
+  function ovControls() {
+    $('#ovAlign').disabled = !ov; $('#ovRemove').disabled = !ov; $('#ovHide').disabled = !ov;
+    $('#ovHide').textContent = ov && ov.hidden ? 'Show' : 'Hide';
+  }
+  function ovSet(src, w, h, A, t) {
+    ov = { src, w, h, A, t, hidden: false };
+    ovImg.src = src; ovRender(); ovControls();
+  }
+  $('#ovLoad').addEventListener('click', () => $('#ovFile').click());
+  $('#ovFile').addEventListener('change', ev => {
+    const f = ev.target.files[0]; if (!f) return;
+    const r = new FileReader();
+    r.onload = () => {
+      const im = new Image();
+      im.onload = () => {
+        // Start it over the middle of the view, 70% of its width, ready to line up
+        const bnd = map.getBounds(), nw = P0(bnd.getNorthWest()), se = P0(bnd.getSouthEast());
+        const sc = .7 * (se.x - nw.x) / im.naturalWidth, cx = (nw.x + se.x) / 2, cy = (nw.y + se.y) / 2;
+        ovSet(r.result, im.naturalWidth, im.naturalHeight, [sc, 0, 0, sc], [cx - sc * im.naturalWidth / 2, cy - sc * im.naturalHeight / 2]);
+        ovSave();
+        $('#ovStep').textContent = 'Loaded. Now press “Line it up”.';
+      };
+      im.src = r.result;
+    };
+    r.readAsDataURL(f);
+    ev.target.value = '';
+  });
+  $('#ovOpacity').addEventListener('input', ovRender);
+  $('#ovHide').addEventListener('click', () => { if (ov) { ov.hidden = !ov.hidden; ovRender(); ovControls(); } });
+  $('#ovRemove').addEventListener('click', () => {
+    ov = null; ovStep = null; ovMarks.forEach(m => map.removeLayer(m)); ovMarks = [];
+    idb.del('overlay').catch(() => {});
+    ovRender(); ovControls(); $('#ovStep').textContent = '';
+  });
+  const OV_PROMPTS = ['1 of 4: click a point you can recognise on the overlay image',
+    '2 of 4: now click where that point really is on the map underneath',
+    '3 of 4: click a second point on the overlay, well away from the first',
+    '4 of 4: and click where that one really is on the map'];
+  $('#ovAlign').addEventListener('click', () => {
+    if (!ov) return;
+    if (drawing) $('#drawCancel').click();
+    ovStep = 0; ovPairs = []; ovMarks.forEach(m => map.removeLayer(m)); ovMarks = [];
+    ov.hidden = false; ovRender(); ovControls();
+    $('#ovStep').textContent = OV_PROMPTS[0];
+    $('#map').classList.add('drawing');
+  });
+  function ovImagePoint(ll) {          // the image pixel under a map point, through the current placement
+    const p = P0(ll), [a, b, c, d] = ov.A, [tx, ty] = ov.t, det = a * d - b * c, x = p.x - tx, y = p.y - ty;
+    return [(d * x - b * y) / det, (-c * x + a * y) / det];
+  }
+  map.on('click', ev => {
+    if (ovStep === null || !ov) return;
+    const mark = L.circleMarker(ev.latlng, { radius: 6, color: ovStep % 2 ? '#2b7bb9' : '#f07f13', weight: 3, fillOpacity: .3 }).addTo(map);
+    ovMarks.push(mark);
+    if (ovStep % 2 === 0) ovPairs.push({ img: ovImagePoint(ev.latlng) });
+    else ovPairs[ovPairs.length - 1].map = P0(ev.latlng);
+    ovStep++;
+    if (ovStep < 4) { $('#ovStep').textContent = OV_PROMPTS[ovStep]; return; }
+    // Two pairs give scale, turn and shift: z = (P2 - P1) / (U2 - U1) as complex numbers
+    const [q1, q2] = ovPairs, ux = q2.img[0] - q1.img[0], uy = q2.img[1] - q1.img[1];
+    const px = q2.map.x - q1.map.x, py = q2.map.y - q1.map.y, uu = ux * ux + uy * uy;
+    if (uu < 1) { $('#ovStep').textContent = 'Those two points were too close together: press “Line it up” and try again.'; ovStep = null; return; }
+    const zr = (px * ux + py * uy) / uu, zi = (py * ux - px * uy) / uu;
+    const A = [zr, -zi, zi, zr];
+    const t = [q1.map.x - (zr * q1.img[0] - zi * q1.img[1]), q1.map.y - (zi * q1.img[0] + zr * q1.img[1])];
+    ov.A = A; ov.t = t; ovRender(); ovSave();
+    ovStep = null; $('#map').classList.remove('drawing');
+    setTimeout(() => { ovMarks.forEach(m => map.removeLayer(m)); ovMarks = []; }, 1500);
+    $('#ovStep').textContent = 'Lined up. If it’s slightly off, press “Line it up” again using points further apart.';
+  });
+  // The drawing tool and the lining-up don't both take clicks
+  $('#drawBtn').addEventListener('click', () => { if (ovStep !== null) { ovStep = null; $('#ovStep').textContent = ''; } });
+  try { localStorage.removeItem(STORE + '.overlay'); } catch (e) { /* from an older version */ }
+  idb.get('overlay').then(sv => { if (sv && sv.src && !ov) ovSet(sv.src, sv.w, sv.h, sv.A, sv.t); }).catch(() => {});
+  window.__overlay = () => ov;
+
+  // ---- Saving to GitHub: the file in the repository is the lasting copy, and every save is a version
+  const GH = (() => { try { return JSON.parse(localStorage.getItem(STORE + '.gh')) || {}; } catch (e) { return {}; } })();
+  ['Token', 'Repo', 'Branch', 'Path'].forEach(k => { if (GH[k.toLowerCase()]) $('#gh' + k).value = GH[k.toLowerCase()]; });
+  if (GH.auto === false) $('#ghAuto').checked = false;
+  const ghConf = () => ({ token: $('#ghToken').value.trim(), repo: $('#ghRepo').value.trim(), branch: $('#ghBranch').value.trim() || 'master',
+                          path: $('#ghPath').value.trim() || 'coastal-path/build/decisions.json' });
+  $('#ghSaveSettings').addEventListener('click', () => {
+    const c = ghConf();
+    try { localStorage.setItem(STORE + '.gh', JSON.stringify({ ...c, auto: $('#ghAuto').checked })); } catch (e) { /* ok */ }
+    $('#ghSettings').open = false; renderSaveState(); if (c.token) ghSync();
+  });
+  $('#ghForget').addEventListener('click', () => {
+    $('#ghToken').value = '';
+    try { localStorage.setItem(STORE + '.gh', JSON.stringify({ ...ghConf(), token: '', auto: $('#ghAuto').checked })); } catch (e) { /* ok */ }
+    renderSaveState();
+  });
+  $('#ghAuto').addEventListener('change', () => {
+    try { localStorage.setItem(STORE + '.gh', JSON.stringify({ ...ghConf(), auto: $('#ghAuto').checked })); } catch (e) { /* ok */ }
+  });
+  function decisionsFile() {
+    return { version: 1, saved: new Date().toISOString(), note: 'Decisions from review.html: removed and kept extras, lines drawn by hand, sections reviewed.',
+             removed: D.removed, kept: D.kept, drawn: D.drawn, reviewed: D.reviewed, t: D.t };
+  }
+  const b64encode = str => { const b = new TextEncoder().encode(str); let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000)); return btoa(s); };
+  const b64decode = b64 => new TextDecoder().decode(Uint8Array.from(atob(b64.replace(/\s/g, '')), c => c.charCodeAt(0)));
+  async function gh(method, url, body) {
+    const c = ghConf();
+    const r = await fetch(`https://api.github.com/repos/${c.repo}/${url}`, {
+      method, headers: { Authorization: `Bearer ${c.token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28',
+                         ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
+    return r;
+  }
+  async function ghRead() {             // the file on GitHub now, and its version (sha), or none yet
+    const c = ghConf();
+    const r = await gh('GET', `contents/${c.path.split('/').map(encodeURIComponent).join('/')}?ref=${encodeURIComponent(c.branch)}`);
+    if (r.status === 404) return { data: null, sha: null };
+    if (!r.ok) throw new Error(r.status === 401 ? 'the token wasn’t accepted' : r.status === 403 ? 'the token can’t read the repository' : `GitHub said ${r.status}`);
+    const j = await r.json();
+    return { data: JSON.parse(b64decode(j.content)), sha: j.sha };
+  }
+  let syncing = null, lastSaved = null, ghError = '';
+  async function ghSync() {             // merge with GitHub's copy, then write the result back if it differs
+    if (!ghConf().token) { renderSaveState(); return; }
+    if (syncing) return syncing;
+    syncing = (async () => {
+      ghError = '';
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          const { data, sha } = await ghRead();
+          if (data) { (data.drawn || []).forEach(x => { if (!x.id) x.id = newId(); }); D = mergeDecisions(data, D); afterDecisionsChanged(true); }
+          const mine = listsJSON(D);
+          if (data && listsJSON(Object.assign(blank(), data)) === mine) { pushed = mine; break; }   // already in step
+          const c = ghConf(), body = { message: `Review: ${D.drawn.length} drawn, ${D.removed.length + D.kept.length} decided, ${D.reviewed.length} sections reviewed`,
+            content: b64encode(JSON.stringify(decisionsFile(), null, 1)), branch: c.branch, ...(sha ? { sha } : {}) };
+          const r = await gh('PUT', `contents/${c.path.split('/').map(encodeURIComponent).join('/')}`, body);
+          if (r.status === 409 || r.status === 422) continue;     // changed meanwhile (another computer): read again and merge
+          if (!r.ok) throw new Error(r.status === 401 ? 'the token wasn’t accepted' : r.status === 403 || r.status === 404 ? 'the token can’t write to the repository' : `GitHub said ${r.status}`);
+          pushed = mine; break;
+        } catch (e) { ghError = e.message || String(e); break; }
+      }
+      if (!ghError) { lastSaved = new Date(); try { localStorage.setItem(STORE + '.pushed', pushed); localStorage.setItem(STORE, JSON.stringify(D)); } catch (e) { storeFailed = true; } }
+      syncing = null; renderSaveState();
+    })();
+    return syncing;
+  }
+  let autoTimer = null;
+  function scheduleAutoSave() {
+    clearTimeout(autoTimer);
+    if (ghConf().token && $('#ghAuto').checked) autoTimer = setTimeout(() => ghSync(), 4000);
+  }
+  $('#ghSave').addEventListener('click', () => {
+    if (!ghConf().token) { $('#ghSettings').open = true; $('#ghToken').focus(); renderSaveState(); return; }
+    clearTimeout(autoTimer); ghSync();
+  });
+  $('#ghBuild').addEventListener('click', async () => {
+    if (!ghConf().token) { $('#ghSettings').open = true; return; }
+    await ghSync();
+    const r = await gh('POST', 'actions/workflows/build-coast-path.yml/dispatches', { ref: ghConf().branch, inputs: { round: '1' } });
+    $('#saveState').textContent = r.status === 204 ? 'Saved, and the build has started: the map updates when it finishes (Actions tab on GitHub).'
+      : `Couldn’t start the build (GitHub said ${r.status}). The token needs Actions: read and write.`;
+  });
+  const unsaved = () => listsJSON(D) !== pushed;
+  function renderSaveState() {
+    const el = $('#saveState'), hasToken = !!ghConf().token;
+    el.className = '';
+    if (storeFailed) { el.className = 'warn'; el.textContent = 'This browser couldn’t save your last change. Press Save to GitHub (or Download a copy) now, so nothing is lost.'; return; }
+    if (ghError) { el.className = 'warn'; el.textContent = `Not saved to GitHub: ${ghError}. Your work is safe in this browser; check the GitHub settings and try again.`; return; }
+    if (syncing) { el.textContent = 'Saving to GitHub…'; return; }
+    if (!hasToken) { el.className = 'unsaved'; el.textContent = 'Saved in this browser only. Add a GitHub token in the settings below, so your work is kept safely and reaches the map.'; return; }
+    if (unsaved()) { el.className = 'unsaved'; el.textContent = 'Saved in this browser; saving to GitHub shortly…'; return; }
+    el.textContent = `Everything saved to GitHub${lastSaved ? ` (${lastSaved.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })})` : ''}.`;
+  }
+  // Leaving with changes not yet on GitHub: the browser asks first
+  window.addEventListener('beforeunload', ev => { if (ghConf().token && unsaved()) { ev.preventDefault(); ev.returnValue = ''; } });
+  function afterDecisionsChanged(quiet) {
+    D.drawn.forEach(d => { if (!d.id) d.id = newId(); });
+    extras.forEach(x => x.layer.setStyle(styleFor(statusOf(x))));
+    renderDrawn(); showSection(false);
+    if (!quiet) renderSaveState();
+  }
+  // On opening: bring in what's already saved elsewhere (GitHub if there's a token, else the copy on the site)
+  async function bringIn() {
+    if (ghConf().token) { await ghSync(); return; }
+    try {
+      const r = await fetch('build/decisions.json', { cache: 'no-cache' });
+      if (r.ok) { const d = await r.json(); if (d && d.version === 1) { (d.drawn || []).forEach(x => { if (!x.id) x.id = newId(); }); D = mergeDecisions(d, D); try { localStorage.setItem(STORE, JSON.stringify(D)); } catch (e) { storeFailed = true; } afterDecisionsChanged(true); } }
+    } catch (e) { /* none published yet */ }
+    renderSaveState();
+  }
+  window.__decisions = () => D;
+
   renderDrawn();
   showSection();
+  renderSaveState();
+  bringIn();
 })();
 </script>
 </body>

@@ -70,3 +70,20 @@ Natural England's England Coast Path and Natural Resources Wales' Wales Coast Pa
 fetched fresh on every run, so newly published stretches appear as soon as they're out.
 If either can't be fetched, the build uses the copy saved from the last run. Wherever an
 official line exists, it replaces anything guessed or borrowed there.
+
+## Kinds of line
+
+The built map distinguishes: **official** (Natural England's and Natural Resources Wales'
+lines); **approved** and **proposed** (traced by hand from Natural England's report maps,
+for stretches not yet in the open data; a traced line retires itself wherever the official
+line later covers it); **other** (existing trails and OpenStreetMap); **guess**; **ferry**
+(including the train links at Ravenglass and the low-tide ford on the Erme); and, in Wales,
+**alternative** routes (high-tide, firing-range and links), drawn but not counted. Where
+Natural England has an approved route that isn't published yet (listed in TO_TRACE), gaps
+aren't guessed: they're left for tracing.
+
+## Tracing from Natural England's maps
+
+In review.html, each section lists the Natural England stretches around it, with links to
+their reports and the map numbers. Use "Map overlay" to load a screenshot of a report map,
+line it up with two pairs of points, and trace over it with Draw a section.

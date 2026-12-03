@@ -32,6 +32,7 @@ import argparse
 import hashlib
 import heapq
 import json
+import re
 import math
 import os
 import sys
@@ -126,8 +127,43 @@ FERRIES = [
     ('Felixstowe Ferry to Bawdsey', 'River Deben', (51.9875, 1.3915), (51.9905, 1.3965), 'seasonal; check before you travel'),
     ('Butley Ferry', 'Butley River', (52.0935, 1.4885), (52.0925, 1.4935), 'seasonal; check before you travel'),
     ('Walberswick to Southwold', 'River Blyth', (52.3170, 1.6710), (52.3185, 1.6690), 'seasonal; check before you travel'),
-    ('Barmouth to Penrhyn Point', 'Afon Mawddach', (52.7200, -4.0525), (52.7185, -4.0625), 'seasonal; check before you travel'),
+    ('Knott End to Fleetwood', 'River Wyre', (53.9283, -2.9983), (53.9263, -3.0055), 'check before you travel'),
+    ('Tilbury to Gravesend', 'River Thames', (51.4555, 0.3590), (51.4450, 0.3705), 'check before you travel'),
 ]
+
+# Crossings that aren't by ferry: where Natural England's route itself sends walkers by train,
+# or across a tidal ford. Drawn and routed like ferries, and kept out of the walking miles.
+# (name, water, landing A, landing B, note, kind)
+CROSSINGS = [
+    ('Drigg to Ravenglass by train', 'River Irt', (54.3770, -3.4433), (54.3555, -3.4089),
+     'no walking crossing; Natural England suggests the train, or the Drigg Holme packhorse bridge, which can flood on very high tides', 'train'),
+    ('Ravenglass to Bootle by train', 'River Esk', (54.3555, -3.4089), (54.2911, -3.3940),
+     'the only crossing is the A595 road bridge, unsuitable on foot; Natural England recommends the train to Bootle, or a bus to Waberthwaite', 'train'),
+    ('River Erme: wade at low tide', 'River Erme', (50.3118, -3.9468), (50.3131, -3.9428),
+     'ford between the slipways at Mothecombe and Wonwell at low tide only; there is a high-tide route inland', 'ford'),
+]
+# How far from a landing the path may be (default 800 m), where the landing is a walk away
+LANDING_REACH = {'St Mawes to Place': 1500, 'Drigg to Ravenglass by train': 2500, 'Ravenglass to Bootle by train': 2500}
+
+# Areas where Natural England has an approved (or proposed) route that isn't yet in its open
+# data. A guess there would be worse than nothing (round Morecambe Bay, a guess cut 80 miles
+# off the real route), so these gaps are left for tracing from Natural England's maps.
+# (name, south, west, north, east)
+TO_TRACE = [
+    ('Morecambe Bay and the Fylde: Silverdale to Cleveleys, Cleveleys to Tarleton, Silecroft to Silverdale', 53.68, -3.35, 54.30, -2.70),
+    ('Essex: Jaywick to Harwich, Salcott to Jaywick, and the Essex shore of the Stour', 51.76, 0.82, 51.965, 1.30),
+    ('Dorset: Lyme Regis to Rufus Castle', 50.50, -2.95, 50.74, -2.42),
+    ('Dorset: Lulworth Cove to Kimmeridge Bay', 50.60, -2.27, 50.645, -2.10),
+    ('Hampshire: Highcliffe to Calshot', 50.70, -1.70, 50.84, -1.30),
+    ('Isle of Wight', 50.57, -1.60, 50.78, -1.06),
+    ('Isle of Sheppey', 51.34, 0.72, 51.45, 0.95),
+    ('Cumbria: Kirkandrews-on-Eden to Bowness-on-Solway', 54.88, -3.30, 54.97, -3.00),
+]
+
+# Wales: the official data carries the main route and its alternatives (high-tide, firing-range
+# and link routes). A status matching this is an alternative: drawn, but not counted.
+WALES_ALT = re.compile(r'alt|link|high.?tide|tidal|spur|option|divers|temporar|range', re.I)
+NOT_WALKING = ('ferry', 'alternative')   # not counted in miles, nor in the size of pieces
 
 BUFFER_M = 150        # a line within this of an accepted one counts as already covered
 MIN_PIECE_M = 300     # shorter new pieces are dropped
@@ -398,8 +434,15 @@ def fetch_nrw_wales(fetch):
 def nrw_lines(data):
     """Lines from a GeoJSON FeatureCollection, as British National Grid LineStrings. Accepts
     coordinates in BNG metres or (should the service ignore the request) in degrees."""
+    return [line for line, _ in nrw_lines_status(data)]
+
+
+def nrw_lines_status(data):
+    """(line, status) for each line in Natural Resources Wales' data."""
     out = []
     for f in data.get('features', []):
+        props = f.get('properties') or {}
+        status = next((str(v) for k, v in props.items() if k.lower() == 'status' and v not in (None, '')), '')
         g = f.get('geometry') or {}
         parts = g.get('coordinates') or []
         if g.get('type') == 'LineString':
@@ -411,9 +454,9 @@ def nrw_lines(data):
                 continue
             x, y = part[0][:2]
             if abs(x) <= 180 and abs(y) <= 90:          # degrees, lon/lat
-                out.append(LineString([TO_BNG(p[0], p[1]) for p in part]))
+                out.append((LineString([TO_BNG(p[0], p[1]) for p in part]), status))
             else:
-                out.append(LineString([(p[0], p[1]) for p in part]))
+                out.append((LineString([(p[0], p[1]) for p in part]), status))
     return out
 
 
@@ -593,7 +636,7 @@ class Path:
     def miles(self, source=None, country=None):
         """Walking miles: ferries aren't counted unless asked for by name."""
         return sum(p['geom'].length for p in self.pieces
-                   if (p['source'] == source if source else p['source'] != 'ferry')
+                   if (p['source'] == source if source else p['source'] not in NOT_WALKING)
                    and (country is None or p['country'] == country)) / 1609.344
 
 
@@ -726,7 +769,7 @@ def find_gaps(path):
     rank_of = {j: r for r, j in enumerate(sorted(range(len(geoms)), key=lambda j: t_of[j]))}
     ends = []
     for j, end, xy in loose:
-        if comp_len[find(j)] < SUBSTANTIAL_M:
+        if comp_len[find(j)] < SUBSTANTIAL_M or path.pieces[j]['source'] in NOT_WALKING:
             continue
         ends.append({'id': f'{j}:{end}', 'xy': xy, 'comp': find(j), 't': t_of[j], 'rank': rank_of[j],
                      'country': path.pieces[j]['country']})
@@ -1003,6 +1046,20 @@ def fill_gaps(fetch, path, report):
         used_end |= {c['a']['id'], c['b']['id']}
         used_pair.add(c['pair'])
         gaps.append(c)
+    def tracing_area(c):
+        for name, s0, w0, n0, e0 in TO_TRACE:
+            if all(s0 <= wgs(xy)[0] <= n0 and w0 <= wgs(xy)[1] <= e0 for xy in (c['a']['xy'], c['b']['xy'])):
+                return name
+        return None
+    report['to_trace'] = {}
+    kept = []
+    for c in gaps:
+        area = tracing_area(c)
+        if area:
+            report['to_trace'][area] = report['to_trace'].get(area, 0) + 1
+        else:
+            kept.append(c)
+    gaps = kept
     gaps.sort(key=lambda c: c['a']['t'])
     # Group neighbouring gaps into areas
     areas, cur = [], []
@@ -1185,12 +1242,19 @@ def add_ferries(fetch, path, report):
             pass
         if line is None:
             line = LineString([A, B])
-        line = land_ferry(path, line)
+        line = land_ferry(path, line, reach=LANDING_REACH.get(name, 800))
         label = name if name.lower().endswith('ferry') else f'{name} ferry'
         path.pieces.append({'geom': line, 'source': 'ferry', 'via': label, 'country': 'W' if a[1] < -3.9 and a[0] > 52.5 else 'E',
                             'stretch': None, 'water': water, 'note': note})
         path.buffers.append(line.buffer(10, resolution=2))
         report['ferries'].append((name, water, note, 'mapped in OpenStreetMap' if mapped else 'drawn straight'))
+    for name, water, a, b, note, kind in CROSSINGS:
+        A, B = TO_BNG(a[1], a[0]), TO_BNG(b[1], b[0])
+        line = land_ferry(path, LineString([A, B]), reach=LANDING_REACH.get(name, 800))
+        path.pieces.append({'geom': line, 'source': 'ferry', 'crossing': kind, 'via': name, 'country': 'E',
+                            'stretch': None, 'water': water, 'note': note})
+        path.buffers.append(line.buffer(10, resolution=2))
+        report['ferries'].append((name, water, note, 'by train' if kind == 'train' else 'a tidal ford'))
 
 
 def load_decisions(where):
@@ -1202,26 +1266,35 @@ def load_decisions(where):
     return d if d.get('version') == 1 else None
 
 
+DRAWN_VIA = {'approved': 'approved route, traced from Natural England\u2019s maps',
+             'proposed': 'proposed route, traced from Natural England\u2019s maps',
+             'guess': 'drawn by you'}
+
+
 def add_drawn(path, decisions, report):
-    """Lines you drew go in before the joining and guessing work round them: a proposed route
-    (approved or proposed, from Natural England's maps, not yet in the official data) or a guess
-    of your own."""
+    """Lines you drew go in straight after the official lines, ahead of trails and guesses: an
+    approved route (approved, not yet in the official data), a proposed or undecided one, or a
+    guess of your own. Wherever the official line now covers a drawn line, that part is dropped,
+    so a traced stretch retires itself once Natural England publishes it."""
     drawn = [d for d in decisions.get('drawn', []) if len(d.get('coords', [])) >= 2]
     if not drawn:
         return
-    walking = [p for p in path.pieces if p['source'] != 'ferry']
+    walking = [p for p in path.pieces if p['source'] not in NOT_WALKING]
     tree = STRtree([p['geom'] for p in walking]) if walking else None
-    miles = {'proposed': 0.0, 'guess': 0.0}
+    miles = {'approved': 0.0, 'proposed': 0.0, 'guess': 0.0}
+    retired = 0.0
     for d in drawn:
         line = bng(d['coords'])
         country = walking[int(tree.nearest(Point(line.coords[0])))]['country'] if tree is not None else 'E'
-        kind = 'proposed' if d.get('kind') == 'proposed' else 'guess'
-        via = 'proposed route, drawn from official maps' if kind == 'proposed' else 'drawn by you'
-        path.add_all([line], kind, via, country=country, clip=False)
-        path.pieces[-1]['drawn'] = True
-        path.pieces[-1]['stretch'] = d.get('note') or None
-        miles[kind] += line.length / 1609.344
-    report['drawn'] = (len(drawn), sum(miles.values()), miles)
+        kind = d.get('kind') if d.get('kind') in DRAWN_VIA else 'guess'
+        before = len(path.pieces)
+        added = path.add_all([line], kind, DRAWN_VIA[kind], country=country, clip=True, min_len=30)
+        for piece in path.pieces[before:]:
+            piece['drawn'] = True
+            piece['stretch'] = d.get('note') or None
+        miles[kind] += added
+        retired += max(0.0, line.length / 1609.344 - added)
+    report['drawn'] = (len(drawn), sum(miles.values()), miles, retired)
 
 
 def apply_removals(path, decisions, report):
@@ -1236,7 +1309,7 @@ def apply_removals(path, decisions, report):
     keep, gone_mi = [], 0.0
     for p in path.pieces:
         g = p['geom']
-        if p['source'] in ('official', 'proposed') or p.get('drawn') or g.length < 1:
+        if p['source'] in ('official', 'approved', 'proposed', 'alternative') or p.get('drawn') or g.length < 1:
             keep.append(p)
             continue
         hits = [int(k) for k in ztree.query(g)]
@@ -1271,16 +1344,31 @@ def build(fetch, decisions=None):
     log('Wales Coast Path...')
     wales = []
     try:
-        wales = nrw_lines(fetch.get('nrw-wales', lambda: fetch_nrw_wales(fetch), fresh=True))
+        wales = nrw_lines_status(fetch.get('nrw-wales', lambda: fetch_nrw_wales(fetch), fresh=True))
     except Exception as e:               # noqa: BLE001
         log('   official Wales line unavailable:', e)
     if wales:
-        mi = path.add_all(wales, 'official', 'Wales Coast Path (Natural Resources Wales)', country='W', clip=False)
+        by_status = {}
+        for line, st in wales:
+            alt = bool(st) and bool(WALES_ALT.search(st))
+            mi_, _ = by_status.get(st, (0.0, alt))
+            by_status[st] = (mi_ + line.length / 1609.344, alt)
+        report['wales_status'] = sorted(by_status.items(), key=lambda kv: -kv[1][0])
+        main = [l for l, st in wales if not (st and WALES_ALT.search(st))]
+        alts = [l for l, st in wales if st and WALES_ALT.search(st)]
+        mi = path.add_all(main, 'official', 'Wales Coast Path (Natural Resources Wales)', country='W', clip=False)
         report['sources'].append(('Wales Coast Path, official line from Natural Resources Wales', mi))
+        if alts:
+            ami = path.add_all(alts, 'alternative', 'Wales Coast Path alternative route', country='W', clip=False, min_len=1)
+            report['sources'].append(('Wales Coast Path alternative routes (high-tide, firing-range and links; drawn, not counted)', ami))
     else:
         w = fetch.overpass('wales', f'[out:json][timeout:180];relation({WALES_RELATION});>>;way._;out geom;')
         mi = path.add_all(osm_lines(w), 'official', 'Wales Coast Path (OpenStreetMap)', country='W')
         report['sources'].append(('Wales Coast Path, from OpenStreetMap (the official line was unavailable)', mi))
+
+    if decisions:
+        log('Your drawn lines...')
+        add_drawn(path, decisions, report)
 
     log('OpenStreetMap England Coast Path routes...')
     ids = ','.join(str(i) for i in [ENGLAND_OSM_RELATION] + ENGLAND_OSM_EXTRA)
@@ -1332,11 +1420,8 @@ def build(fetch, decisions=None):
     for name, match, box, fills in failed:
         report['sources'].append((f'{name} ({fills}): couldn\u2019t load', 0))
 
-    log('Ferries...')
+    log('Ferries and other crossings...')
     add_ferries(fetch, path, report)
-    if decisions:
-        log('Your drawn lines...')
-        add_drawn(path, decisions, report)
     log('Joining pieces that nearly meet...')
     stitch(path, 300, report, fetch)
     log('Guessing the remaining gaps...')
@@ -1350,11 +1435,11 @@ def build(fetch, decisions=None):
     geoms, tree, find, parent, loose = components(path)
     sizes = {}
     for j, g in enumerate(geoms):
-        walk = 0 if path.pieces[j]['source'] == 'ferry' else g.length     # a ferry alone isn't a piece of path
+        walk = 0 if path.pieces[j]['source'] in NOT_WALKING else g.length     # a ferry alone isn't a piece of path
         sizes[find(j)] = sizes.get(find(j), 0) + walk
     big = {c for c, m in sizes.items() if m >= SUBSTANTIAL_M}
     report['pieces'] = (len(big), max(sizes.values()) / 1609.344 if sizes else 0)
-    final_loose = [xy for j, e, xy in loose if find(j) in big and path.pieces[j]['source'] != 'ferry']
+    final_loose = [xy for j, e, xy in loose if find(j) in big and path.pieces[j]['source'] not in NOT_WALKING]
     # A ferry landing that meets no path probably has its coordinates slightly off
     report['ferry_unlinked'] = sorted({path.pieces[j]['via'] for j, e, xy in loose if path.pieces[j]['source'] == 'ferry'})
     report['loose'] = [where(xy) for xy in final_loose]
@@ -1368,7 +1453,8 @@ def write_geojson(path, out, report=None):
         coords = [list(map(lambda v: round(v, 5), TO_WGS(x, y))) for x, y in p['geom'].coords]
         feats.append({'type': 'Feature',
                       'properties': dict({'source': p['source'], 'via': p['via'], 'country': p['country'], 'stretch': p['stretch']},
-                                         **({'water': p['water'], 'note': p['note']} if p['source'] == 'ferry' else {})),
+                                         **({'water': p['water'], 'note': p['note'], 'crossing': p.get('crossing') or 'ferry'}
+                                            if p['source'] == 'ferry' else {})),
                       'geometry': {'type': 'LineString', 'coordinates': coords}})
     fc = {'type': 'FeatureCollection',
           'properties': {'created': datetime.now(timezone.utc).isoformat(timespec='seconds'),
@@ -1395,20 +1481,39 @@ def write_report(path, report, out):
     lines = ['# Coast path build report', '',
              f'Built {datetime.now(timezone.utc).strftime("%d %B %Y, %H:%M UTC")}.', '',
              f'- **England:** {E:,.0f} of about {EXPECTED_MI["E"]:,} miles '
-             f'({path.miles("official", "E"):,.0f} official, {path.miles("proposed", "E"):,.0f} proposed, '
+             f'({path.miles("official", "E"):,.0f} official, {path.miles("approved", "E"):,.0f} approved and '
+             f'{path.miles("proposed", "E"):,.0f} proposed (traced), '
              f'{path.miles("other", "E"):,.0f} from other mapped paths, {path.miles("guess", "E"):,.0f} guessed)',
-             f'- **Wales:** {W:,.0f} of about {EXPECTED_MI["W"]:,} miles',
+             f'- **Wales:** {W:,.0f} of about {EXPECTED_MI["W"]:,} miles'
+             + (f' (plus {path.miles("alternative", "W"):,.0f} miles of alternative routes, drawn but not counted)'
+                if path.miles('alternative', 'W') >= 1 else ''),
              f'- **Continuity:** {report.get("pieces", (0, 0))[0]} separate pieces of path over a mile long; the longest is '
              f'{report.get("pieces", (0, 0))[1]:,.0f} miles. One piece would mean it runs unbroken all the way round '
              f'(islands aside). {report.get("stitched", 0)} near-misses were joined.', '',
              '## Sources', '', '| Source | Miles added |', '|---|---:|']
     lines += [f'| {s} | {m:,.1f} |' for s, m in report['sources']]
+    if report.get('wales_status'):
+        lines += ['', '## Wales: the official data’s route types', '',
+                  'Natural Resources Wales marks each line with a status. Those counted as alternatives are drawn as '
+                  'alternative routes and left out of the miles; if one is misjudged, say so and it can be changed.', '',
+                  '| Status in the data | Miles | Treated as |', '|---|---:|---|']
+        lines += [f'| {st or "(none)"} | {mi:,.1f} | {"alternative" if alt else "main route"} |'
+                  for st, (mi, alt) in report['wales_status']]
+    if report.get('to_trace'):
+        lines += ['', '## Approved routes still to trace', '',
+                  'Natural England has an approved or proposed route here that isn’t in its open data yet, so these gaps '
+                  'aren’t guessed: they’re left for tracing from Natural England’s maps in review.html.', '']
+        lines += [f'- {area}: {n} gap{"s" if n != 1 else ""}' for area, n in report['to_trace'].items()]
     if report.get('drawn') or report.get('removed'):
         lines += ['', '## Your decisions (from decisions.json)', '']
         if report.get('drawn'):
-            n, total, by = report['drawn']
-            lines.append(f'- {n} lines you drew, {total:.1f} miles: {by["proposed"]:.1f} miles of proposed route from '
-                         f'official maps, {by["guess"]:.1f} miles of your own guesses.')
+            n, total, by, retired = report['drawn']
+            lines.append(f'- {n} lines you drew, {total:.1f} miles in use: {by["approved"]:.1f} miles of approved route and '
+                         f'{by["proposed"]:.1f} of proposed route traced from Natural England\u2019s maps, '
+                         f'{by["guess"]:.1f} of your own guesses.')
+            if retired >= 0.1:
+                lines.append(f'- {retired:.1f} miles of your drawn lines are now covered by the official line, so the '
+                             f'official line is used there instead.')
         if report.get('removed'):
             n, mi, unmatched = report['removed']
             lines.append(f'- {n} pieces removed ({mi:.1f} miles), as you chose.')
@@ -1416,7 +1521,7 @@ def write_report(path, report, out):
                 lines.append(f'- {unmatched} of your removals no longer match anything, usually because that stretch is now '
                              f'official or the guess has changed. They can be reviewed again.')
     if report.get('ferries'):
-        lines += ['', '## Ferries', '', '| Ferry | Crosses | Runs | Line |', '|---|---|---|---|']
+        lines += ['', '## Ferries and other crossings', '', '| Crossing | Crosses | Runs | Line |', '|---|---|---|---|']
         lines += [f'| {n} | {w} | {t} | {how} |' for n, w, t, how in report['ferries']]
         if report.get('ferry_unlinked'):
             lines += ['', 'These ferries have a landing that meets no path, so their landing points may need adjusting: '
