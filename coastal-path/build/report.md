@@ -1,6 +1,6 @@
 # Coast path build report
 
-Built 25 November 2026, 20:31 UTC.
+Built 03 December 2026, 04:44 UTC.
 
 - **England:** 2,644 of about 2,689 miles (2,269 official, 250 from other mapped paths, 125 guessed)
 - **Wales:** 912 of about 870 miles
@@ -227,7 +227,7 @@ These ferries have a landing that meets no path, so their landing points may nee
 | 52.241, -4.267 (52.241, -4.267) | 52.253, -4.229 (52.253, -4.229) | guessed along footpaths near the shore | 1.7 |
 | 52.279, -4.190 (52.279, -4.190) | 52.286, -4.182 (52.286, -4.182) | guessed along footpaths near the shore | 0.6 |
 | Aberystwyth (52.373, -4.100) | Aberystwyth (52.374, -4.105) | guessed along footpaths near the shore | 0.2 |
-| Aberystwyth (52.396, -4.093) | Aberystwyth (52.437, -4.081) | guessed along footpaths near the shore | 2.2 |
+| Aberystwyth (52.396, -4.093) | Aberystwyth (52.437, -4.081) | guessed along footpaths near the shore | 2.0 |
 | Aberystwyth (52.471, -4.064) | Aberystwyth (52.474, -4.062) | guessed along footpaths near the shore | 0.2 |
 | Aberdyfi (52.490, -4.051) | Aberdyfi (52.488, -4.046) | guessed along footpaths near the shore | 0.3 |
 | Aberdyfi (52.505, -3.981) | Aberdyfi (52.514, -3.974) | guessed along footpaths near the shore | 4.3 |
